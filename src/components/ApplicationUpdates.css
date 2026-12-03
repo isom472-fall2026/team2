@@ -29,3 +29,14 @@
   margin-bottom: 2px;
   color: var(--text-strong);
 }
+
+.update-history__unread {
+  margin-inline-start: 8px;
+  color: var(--text-strong);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.update-history__read-button {
+  margin-top: 8px;
+}

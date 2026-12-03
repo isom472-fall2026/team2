@@ -125,4 +125,5 @@ Review date: 23/11/2026
 
 | Story | Assistant used | What it used (tokens, requests, or your own estimate) | What we gave it (files, story, schema) | What we would do differently |
 |---|---|---|---|---|
+| Returning incoming student leaves feedback about their exchange at KU [#76](https://github.com/isom472-fall2026/team2/issues/76) | GPT-6.2 Sol | 1 implementation prompt, 0 fix prompts, and 1 hosted verification follow-up. Implementation took 12 minutes. Weekly limit remaining went from 74% to 71% during implementation. 90K tokens | Full project folder and #76 acceptance criteria. Wide-context experiment with no prior plan. | Prepare an approved demo application for a completed semester before testing the hosted migration. |
 |  |  |  |  |  |

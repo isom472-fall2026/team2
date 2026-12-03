@@ -34,6 +34,8 @@ const MySchedule = lazy(() => import('./InboundSchedule').then((module) => ({ de
 const MyGrades = lazy(() => import('./InboundGrades').then((module) => ({ default: module.MyGrades })))
 const HostUniversityFeedback = lazy(() => import('./HostUniversityFeedback'))
 const HostUniversityRatings = lazy(() => import('./HostUniversityFeedback').then((module) => ({ default: module.HostUniversityRatings })))
+const InboundExchangeFeedback = lazy(() => import('./InboundExchangeFeedback'))
+const InboundFeedbackList = lazy(() => import('./InboundExchangeFeedback').then((module) => ({ default: module.InboundFeedbackList })))
 
 
 // One highlight for the whole sidebar. It slides to the selected tab, so the tabs themselves can
@@ -168,6 +170,7 @@ const kuCoordinatorNav = (canViewCycleReport) => [
       { view: 'withdrawals', label: 'Withdrawal requests' },
       { view: 'support-requests', label: 'Support requests' },
       { view: 'emergency-contacts', label: 'Emergency contacts' },
+      { view: 'inbound-feedback', label: 'Incoming exchange feedback' },
     ],
   },
   {
@@ -960,6 +963,7 @@ function CoordinatorPortal({ onDeleted, onSignOut, onRetryMaintenanceStatus }) {
         )}
         {isKuCoordinator && activeView === 'subjects' && <Suspense fallback={null}><SubjectImport /></Suspense>}
         {activeView === 'ratings' && <Suspense fallback={null}><HostUniversityRatings /></Suspense>}
+        {isKuCoordinator && activeView === 'inbound-feedback' && <Suspense fallback={null}><InboundFeedbackList /></Suspense>}
         {canViewCycleReport && activeView === 'compare-cycles' && (
           <Suspense fallback={null}><CycleComparison cycles={cycles} /></Suspense>
         )}
@@ -1488,6 +1492,7 @@ const studentPortalViews = [
   { id: 'subject-preferences', label: 'Preferred CBA subjects', role: 'incoming' },
   { id: 'support', label: 'Contact the office', role: 'incoming' },
   { id: 'emergency-contact', label: 'Emergency contact', role: 'incoming' },
+  { id: 'inbound-feedback', label: 'Rate your KU exchange', role: 'incoming' },
   { id: 'host-feedback', label: 'Rate your host university', role: 'ku' },
   { id: 'ratings', label: 'Ratings', role: 'ku' },
   { id: 'account', label: 'My account' },
@@ -1555,6 +1560,7 @@ function StudentPortal({ user, profile, onSignOut, onDeleted }) {
         {shownView === 'support' && <Suspense fallback={null}><SupportRequests profile={profile} /></Suspense>}
         {shownView === 'emergency-contact' && <Suspense fallback={null}><EmergencyContact key={profile.student_id} studentId={profile.student_id} /></Suspense>}
         {shownView === 'subject-preferences' && <Suspense fallback={null}><IncomingSubjectPreferences key={profile.student_id} profile={profile} /></Suspense>}
+        {shownView === 'inbound-feedback' && <Suspense fallback={null}><InboundExchangeFeedback key={profile.student_id} studentId={profile.student_id} /></Suspense>}
         {shownView === 'host-feedback' && <Suspense fallback={null}><HostUniversityFeedback key={profile.student_id} studentId={profile.student_id} /></Suspense>}
         {shownView === 'ratings' && <Suspense fallback={null}><HostUniversityRatings /></Suspense>}
         {shownView === 'account' && (

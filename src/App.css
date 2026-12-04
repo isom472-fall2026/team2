@@ -2439,7 +2439,13 @@ svg { display: block; flex-shrink: 0; }
   overflow: hidden;
 }
 
-.partner-directory__track {
+.partner-directory__viewport--looping {
+  scroll-snap-type: none;
+  scrollbar-width: none;
+}
+
+.partner-directory__track,
+.partner-directory__sequence {
   display: flex;
   width: max-content;
   gap: 24px;

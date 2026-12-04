@@ -11,7 +11,22 @@ import {
 } from '../partnerUniversities'
 
 const PartnerUniversityMap = lazy(() => import('./PartnerUniversityMap'))
-const carouselIntervalMs = 4000
+const carouselPixelsPerSecond = 48
+
+function UniversityCardContents({ university }) {
+  return (
+    <>
+      <span className="partner-directory__logo">
+        {university.logo_url ? (
+          <img src={university.logo_url} alt="" />
+        ) : (
+          <span aria-hidden="true">{university.name.charAt(0)}</span>
+        )}
+      </span>
+      <span className="partner-directory__university-name">{university.name}</span>
+    </>
+  )
+}
 
 function DirectorySkeleton() {
   return (
@@ -43,6 +58,7 @@ export default function PartnerUniversitiesRoute() {
   const [isAutoScrollPaused, setIsAutoScrollPaused] = useState(false)
   const viewportRef = useRef(null)
   const trackRef = useRef(null)
+  const repeatedTrackRef = useRef(null)
   const detailsHeading = useRef(null)
   const detailsTrigger = useRef(null)
   const focusDetails = useRef(false)
@@ -129,7 +145,9 @@ export default function PartnerUniversitiesRoute() {
 
     const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
     const updateAvailability = () => {
-      setCanAutoScroll(!motionPreference.matches && viewport.scrollWidth > viewport.clientWidth + 1)
+      const { paddingLeft, paddingRight } = getComputedStyle(viewport)
+      const availableWidth = viewport.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)
+      setCanAutoScroll(!motionPreference.matches && track.offsetWidth > availableWidth + 1)
     }
     const observer = new ResizeObserver(updateAvailability)
     observer.observe(viewport)
@@ -147,29 +165,61 @@ export default function PartnerUniversitiesRoute() {
     if (!canAutoScroll || isAutoScrollPaused || selectedUniversityId !== null) return undefined
     const viewport = viewportRef.current
     const track = trackRef.current
-    if (!viewport || !track) return undefined
+    const repeat = repeatedTrackRef.current
+    if (!viewport || !track || !repeat) return undefined
     const canHover = window.matchMedia('(hover: hover)')
 
-    const advanceCarousel = () => {
-      if (document.hidden || viewport.matches(':focus-within') || (canHover.matches && viewport.matches(':hover'))) return
+    let loopWidth = 0
+    let cardOffsets = []
+    const measureTrack = () => {
+      const start = track.getBoundingClientRect().left
+      loopWidth = repeat.getBoundingClientRect().left - start
+      cardOffsets = Array.from(track.children, (card) => card.getBoundingClientRect().left - start)
+    }
+    const observer = new ResizeObserver(measureTrack)
+    observer.observe(viewport)
+    observer.observe(track)
+    measureTrack()
 
-      const end = viewport.scrollWidth - viewport.clientWidth
-      if (viewport.scrollLeft >= end - 1) {
-        viewport.scrollTo({ left: 0 })
-        setFocusedCard(0)
-        return
+    let frameId
+    let lastFrameTime
+    let scrollPosition = viewport.scrollLeft
+    let lastWrittenPosition = scrollPosition
+    let lastTabStop = -1
+    const resetFrameTime = () => { lastFrameTime = undefined }
+    document.addEventListener('visibilitychange', resetFrameTime)
+
+    const advanceCarousel = (now) => {
+      const actualPosition = viewport.scrollLeft
+      const isInteracting = viewport.matches(':focus-within, :active') || (canHover.matches && viewport.matches(':hover'))
+      if (document.hidden || isInteracting || actualPosition !== lastWrittenPosition) {
+        scrollPosition = actualPosition
+        lastWrittenPosition = actualPosition
+        resetFrameTime()
+      } else {
+        if (lastFrameTime !== undefined && loopWidth > 0) {
+          // Keep the fractional distance because browsers can round the native scroll position.
+          scrollPosition = (scrollPosition + (now - lastFrameTime) * carouselPixelsPerSecond / 1000) % loopWidth
+          viewport.scrollLeft = scrollPosition
+          lastWrittenPosition = viewport.scrollLeft
+
+          const visibleCard = Math.max(0, cardOffsets.findIndex((offset) => offset >= scrollPosition))
+          if (visibleCard !== lastTabStop) {
+            lastTabStop = visibleCard
+            setFocusedCard(visibleCard)
+          }
+        }
+        lastFrameTime = now
       }
-
-      const trackStart = track.getBoundingClientRect().left
-      const cardOffsets = Array.from(track.children, (card) => card.getBoundingClientRect().left - trackStart)
-      const nextCard = cardOffsets.findIndex((offset) => offset > viewport.scrollLeft + 1)
-      if (nextCard === -1) return
-      viewport.scrollTo({ left: Math.min(end, cardOffsets[nextCard]), behavior: 'smooth' })
-      setFocusedCard(nextCard)
+      frameId = window.requestAnimationFrame(advanceCarousel)
     }
 
-    const timer = window.setInterval(advanceCarousel, carouselIntervalMs)
-    return () => window.clearInterval(timer)
+    frameId = window.requestAnimationFrame(advanceCarousel)
+    return () => {
+      window.cancelAnimationFrame(frameId)
+      document.removeEventListener('visibilitychange', resetFrameTime)
+      observer.disconnect()
+    }
   }, [canAutoScroll, isAutoScrollPaused, selectedUniversityId])
 
   const openDetails = (universityId, trigger) => {
@@ -247,33 +297,41 @@ export default function PartnerUniversitiesRoute() {
                 <button className="btn btn--secondary" type="button" onClick={() => focusCard(focusedCard + 1)} aria-label="Next university" aria-controls="partner-university-cards">›</button>
               </div>
             )}
-            <div className="partner-directory__viewport" ref={viewportRef}>
-              <div className="partner-directory__track" id="partner-university-cards" ref={trackRef}>
-                {universities.map((university, index) => (
-                  <button
-                    className="partner-directory__university list-reveal"
-                    type="button"
-                    key={university.university_id}
-                    data-reveal
-                    style={{ '--rd': `${index * 50}ms` }}
-                    tabIndex={index === focusedCard ? 0 : -1}
-                    aria-expanded={university.university_id === selectedUniversityId}
-                    aria-controls="partner-university-details"
-                    aria-keyshortcuts="ArrowLeft ArrowRight Home End Enter Escape"
-                    onFocus={() => setFocusedCard(index)}
-                    onKeyDown={(event) => navigateCards(event, index)}
-                    onClick={(event) => openDetails(university.university_id, event.currentTarget)}
-                  >
-                    <span className="partner-directory__logo">
-                      {university.logo_url ? (
-                        <img src={university.logo_url} alt="" />
-                      ) : (
-                        <span aria-hidden="true">{university.name.charAt(0)}</span>
-                      )}
-                    </span>
-                    <span className="partner-directory__university-name">{university.name}</span>
-                  </button>
-                ))}
+            <div className={`partner-directory__viewport${canAutoScroll ? ' partner-directory__viewport--looping' : ''}`} ref={viewportRef}>
+              <div className="partner-directory__track" id="partner-university-cards">
+                <div className="partner-directory__sequence" ref={trackRef}>
+                  {universities.map((university, index) => (
+                    <button
+                      className="partner-directory__university list-reveal"
+                      type="button"
+                      key={university.university_id}
+                      data-reveal
+                      style={{ '--rd': `${index * 50}ms` }}
+                      tabIndex={index === focusedCard ? 0 : -1}
+                      aria-expanded={university.university_id === selectedUniversityId}
+                      aria-controls="partner-university-details"
+                      aria-keyshortcuts="ArrowLeft ArrowRight Home End Enter Escape"
+                      onFocus={() => setFocusedCard(index)}
+                      onKeyDown={(event) => navigateCards(event, index)}
+                      onClick={(event) => openDetails(university.university_id, event.currentTarget)}
+                    >
+                      <UniversityCardContents university={university} />
+                    </button>
+                  ))}
+                </div>
+                {canAutoScroll && (
+                  <div className="partner-directory__sequence" ref={repeatedTrackRef} aria-hidden="true">
+                    {universities.map((university, index) => (
+                      <div
+                        className="partner-directory__university"
+                        key={university.university_id}
+                        onClick={() => openDetails(university.university_id, trackRef.current?.children[index])}
+                      >
+                        <UniversityCardContents university={university} />
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           </div>

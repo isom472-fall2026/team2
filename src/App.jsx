@@ -4,6 +4,7 @@ import AscendHome from './components/AscendHome'
 import SiteLoader from './components/SiteLoader'
 import SiteNavbar from './components/SiteNavbar'
 import InactivityGuard from './components/InactivityGuard'
+import RouteErrorBoundary from './components/RouteErrorBoundary'
 import { supabase } from './supabase'
 import { getDatabaseErrorMessage } from './databaseErrors'
 import { isKuCoordinatorProfile } from './coordinatorProfile'
@@ -107,7 +108,7 @@ function ManageApplicationRoute({ type }) {
 
   if (!profile) return <section className="portal-page"><div className="portal-card"><p role="status">Loading coordinator account...</p></div></section>
   if (profile.role !== 'coordinator' || !isKuCoordinatorProfile(profile, userEmail)) return <Navigate to="/portal" replace />
-  return <Suspense fallback={null}><ManageApplication key={type} type={type} /></Suspense>
+  return <ManageApplication key={type} type={type} />
 }
 
 function Footer() {
@@ -147,7 +148,6 @@ function App() {
   const theme = useAppStore((state) => state.theme)
   const maintenanceMode = useAppStore((state) => state.maintenanceMode)
   const maintenanceStatusError = useAppStore((state) => state.maintenanceStatusError)
-  const setSession = useAppStore((state) => state.setSession)
   const setProfile = useAppStore((state) => state.setProfile)
   const setMaintenanceMode = useAppStore((state) => state.setMaintenanceMode)
   const setMaintenanceStatusError = useAppStore((state) => state.setMaintenanceStatusError)
@@ -155,6 +155,8 @@ function App() {
   const [sessionEndedMessage, setSessionEndedMessage] = useState('')
   const [maintenanceControlError, setMaintenanceControlError] = useState('')
   const [isUpdatingMaintenance, setIsUpdatingMaintenance] = useState(false)
+  const [profileError, setProfileError] = useState('')
+  const [profileRetry, setProfileRetry] = useState(0)
 
   const refreshMaintenanceStatus = useCallback(async () => {
     setMaintenanceStatusError('')
@@ -199,46 +201,69 @@ function App() {
   }, [maintenanceMode, signedIn])
 
   useEffect(() => {
-    const loadProfile = async (nextSession) => {
-      if (useAppStore.getState().authVerificationPending) return
-      setSession(nextSession)
-      if (!nextSession) {
-        setProfile(null)
-        return
-      }
+    let currentRequest = 0
+    let queuedLookup
+
+    const loadProfile = async (nextSession, request) => {
+      const isCurrent = () => request === currentRequest && !useAppStore.getState().authVerificationPending
+      if (!isCurrent()) return
+      const previousUserId = useAppStore.getState().session?.user.id
+      const userId = nextSession?.user.id
+      useAppStore.setState(previousUserId !== userId || !nextSession
+        ? { session: nextSession, profile: null }
+        : { session: nextSession })
+      setProfileError('')
+      if (!nextSession) return
       const userType = nextSession.user.user_metadata?.user_type || nextSession.user.user_metadata?.student_type
       let profileTables
       if (useAppStore.getState().maintenanceMode === true || userType === 'coordinator') {
-        profileTables = [['coordinator', 'coordinator_id']]
+        profileTables = [['coordinator', 'coordinator']]
       } else if (userType === 'incoming') {
-        profileTables = [['incomingstudentauth', 'student_id']]
+        profileTables = [['incomingstudentauth', 'incoming']]
       } else if (userType === 'ku') {
-        profileTables = [['kustudentauth', 'student_id']]
+        profileTables = [['kustudentauth', 'ku']]
       } else {
-        profileTables = [['kustudentauth', 'student_id'], ['incomingstudentauth', 'student_id'], ['coordinator', 'coordinator_id']]
+        profileTables = [['kustudentauth', 'ku'], ['incomingstudentauth', 'incoming'], ['coordinator', 'coordinator']]
       }
-      for (const [table] of profileTables) {
-        const { data } = await retryWhileTokenIsTooNew(() => supabase.from(table).select('*').eq('user_id', nextSession.user.id).maybeSingle())
-        if (useAppStore.getState().authVerificationPending) return
-        if (data) {
-          const role = table === 'coordinator' ? 'coordinator' : table === 'incomingstudentauth' ? 'incoming' : 'ku'
-          setProfile({ ...data, role })
-          return
+      const isCurrentUser = () => isCurrent() && useAppStore.getState().session?.user.id === userId
+      try {
+        for (const [table, role] of profileTables) {
+          const { data, error } = await retryWhileTokenIsTooNew(() => isCurrentUser()
+            ? supabase.from(table).select('*').eq('user_id', userId).maybeSingle()
+            : { data: null, error: null })
+          if (!isCurrentUser()) return
+          if (error) throw error
+          if (data) {
+            setProfile({ ...data, role })
+            return
+          }
+        }
+        if (isCurrentUser()) {
+          setProfile(null)
+          setProfileError('Your account does not have a portal profile.')
+        }
+      } catch (error) {
+        if (isCurrentUser()) {
+          setProfile(null)
+          setProfileError(getDatabaseErrorMessage(error))
         }
       }
-      setProfile({ name: nextSession.user.user_metadata?.name, role: userType })
     }
 
     // The listener reports the stored session as INITIAL_SESSION, so no separate getSession()
     // call is needed. Supabase runs this callback while holding its auth lock, and a query
     // started inside it can wait on that lock, so the lookup runs after the callback returns.
     const { data: authListener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      window.setTimeout(() => loadProfile(nextSession), 0)
+      const request = ++currentRequest
+      window.clearTimeout(queuedLookup)
+      queuedLookup = window.setTimeout(() => loadProfile(nextSession, request), 0)
     })
     return () => {
+      currentRequest += 1
+      window.clearTimeout(queuedLookup)
       authListener.subscription.unsubscribe()
     }
-  }, [setProfile, setSession])
+  }, [profileRetry, setProfile])
 
   const signedInKuCoordinator = Boolean(
     session && profile && isKuCoordinatorProfile(profile, session.user.email),
@@ -289,40 +314,63 @@ function App() {
       : <MaintenanceScreen theme={theme} isKuCoordinator={false} />
   }
 
+  let protectedRoute = <Navigate to="/auth/signin" replace />
+  if (session) {
+    protectedRoute = profile ? <Outlet /> : (
+      <section className="portal-page">
+        <div className="portal-card" role={profileError ? 'alert' : 'status'}>
+          {profileError ? (
+            <>
+              <h1>We couldn’t load your portal profile</h1>
+              <p>{profileError}</p>
+              <button type="button" className="btn btn--primary" onClick={() => {
+                setProfileError('')
+                setProfileRetry((current) => current + 1)
+              }}>Retry profile lookup</button>
+              <button type="button" className="btn btn--secondary" onClick={handleSignOut}>Log out</button>
+            </>
+          ) : <p>Loading your portal profile…</p>}
+        </div>
+      </section>
+    )
+  }
+
   return (
     <>
       {siteOpen && !isAscendHome && <SiteNavbar />}
       <main>
-        <Suspense fallback={null}>
-          <Routes>
-            <Route path="/" element={<AscendHome />} />
-            <Route path="/auth/signup" element={maintenanceMode !== false ? <Navigate to="/auth/signin" replace /> : <AuthRoute mode="signup" />} />
-            <Route path="/auth/signin" element={<AuthRoute mode="signin" coordinatorOnly={maintenanceMode !== false} sessionEndedMessage={sessionEndedMessage} onSessionNoticeDismiss={() => setSessionEndedMessage('')} />} />
-            {/* Every route in this group needs a signed-in visitor; anyone else is sent to sign in. */}
-            <Route element={session ? <Outlet /> : <Navigate to="/auth/signin" replace />}>
-              <Route path="/portal/password" element={<ProtectedPortal passwordOnly onSignOut={handleSignOut} onDeleted={handleDeleted} onRetryMaintenanceStatus={refreshMaintenanceStatus} />} />
-              <Route path="/portal" element={<ProtectedPortal onSignOut={handleSignOut} onDeleted={handleDeleted} onRetryMaintenanceStatus={refreshMaintenanceStatus} />} />
-              <Route path="/portal/inbound-application/*" element={<InboundApplication />} />
-              <Route path="/portal/outbound-application/*" element={<OutboundApplication />} />
-              <Route path="/portal/subjects" element={<SubjectCatalog />} />
-              <Route path="/portal/subjects/:courseCode" element={<SubjectDetail />} />
-              <Route path="/portal/applications/outbound/:applicationId" element={<ManageApplicationRoute type="outbound" />} />
-              <Route path="/portal/applications/inbound/:applicationId" element={<ManageApplicationRoute type="inbound" />} />
-            </Route>
-            <Route path="/partners" element={<PartnerUniversitiesRoute />} />
-            <Route path="/about" element={<ExchangeProgramInfo />} />
-            <Route path="/blog" element={<Blog />} />
-            <Route path="/erd" element={<ErdPage />} />
-            <Route path="/test-status" element={<TestStatusPage />} />
-            <Route path="/testing-mode" element={
-              <TestingMode
-                isKuCoordinator={signedInKuCoordinator}
-                maintenanceMode={maintenanceMode}
-                onTestingModeChanged={setTestingMode}
-              />
-            } />
-          </Routes>
-        </Suspense>
+        <RouteErrorBoundary path={pathname}>
+          <Suspense fallback={<section className="portal-page"><p role="status">Loading page…</p></section>}>
+            <Routes>
+              <Route path="/" element={<AscendHome />} />
+              <Route path="/auth/signup" element={maintenanceMode !== false ? <Navigate to="/auth/signin" replace /> : <AuthRoute mode="signup" />} />
+              <Route path="/auth/signin" element={<AuthRoute mode="signin" coordinatorOnly={maintenanceMode !== false} sessionEndedMessage={sessionEndedMessage} onSessionNoticeDismiss={() => setSessionEndedMessage('')} />} />
+              {/* Every route in this group needs a signed-in visitor; anyone else is sent to sign in. */}
+              <Route element={protectedRoute}>
+                <Route path="/portal/password" element={<ProtectedPortal passwordOnly onSignOut={handleSignOut} onDeleted={handleDeleted} onRetryMaintenanceStatus={refreshMaintenanceStatus} />} />
+                <Route path="/portal" element={<ProtectedPortal onSignOut={handleSignOut} onDeleted={handleDeleted} onRetryMaintenanceStatus={refreshMaintenanceStatus} />} />
+                <Route path="/portal/inbound-application/*" element={<InboundApplication />} />
+                <Route path="/portal/outbound-application/*" element={<OutboundApplication />} />
+                <Route path="/portal/subjects" element={<SubjectCatalog />} />
+                <Route path="/portal/subjects/:courseCode" element={<SubjectDetail />} />
+                <Route path="/portal/applications/outbound/:applicationId" element={<ManageApplicationRoute type="outbound" />} />
+                <Route path="/portal/applications/inbound/:applicationId" element={<ManageApplicationRoute type="inbound" />} />
+              </Route>
+              <Route path="/partners" element={<PartnerUniversitiesRoute />} />
+              <Route path="/about" element={<ExchangeProgramInfo />} />
+              <Route path="/blog" element={<Blog />} />
+              <Route path="/erd" element={<ErdPage />} />
+              <Route path="/test-status" element={<TestStatusPage />} />
+              <Route path="/testing-mode" element={
+                <TestingMode
+                  isKuCoordinator={signedInKuCoordinator}
+                  maintenanceMode={maintenanceMode}
+                  onTestingModeChanged={setTestingMode}
+                />
+              } />
+            </Routes>
+          </Suspense>
+        </RouteErrorBoundary>
       </main>
       {signedInKuCoordinator && <InactivityGuard key={session.user.id} onSessionEnded={setSessionEndedMessage} />}
       {siteOpen && !isAscendHome && <Footer />}

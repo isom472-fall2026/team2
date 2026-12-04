@@ -2807,6 +2807,7 @@ USING (
           AND coordinator.user_id = (SELECT auth.uid())
           AND coordinator.email_accepted IS TRUE
     )
+    AND inboundapplication.application_status <> 'Draft'
 );
 
 CREATE POLICY "Incoming students can read their inbound applications"

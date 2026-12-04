@@ -134,6 +134,15 @@ VALUES (900003, 900003, 900001, 900010, 'Demo', 'Outbound', 3.5, 75, 'Third year
 SELECT pg_temp.expect_error('UPDATE public.outboundapplication SET application_status=''Submitted'' WHERE application_id=900003', '23514');
 INSERT INTO storage.objects(bucket_id,name) VALUES ('outbound-application-files', '900003/900003/cv/test.pdf');
 UPDATE public.outboundapplication SET cv='900003/900003/cv/test.pdf', application_status='Submitted', submitted_at=now(), tos=TRUE WHERE application_id=900003;
+DO $$ BEGIN
+    IF (SELECT application_status FROM public.outboundapplication WHERE application_id=900003) IS DISTINCT FROM 'Submitted' THEN
+        RAISE EXCEPTION 'The student could not submit an outbound draft';
+    END IF;
+    UPDATE public.outboundapplication SET first_name='Changed' WHERE application_id=900003;
+    IF FOUND THEN
+        RAISE EXCEPTION 'The student changed a submitted application outside the version editor';
+    END IF;
+END $$;
 INSERT INTO storage.objects(bucket_id,name) VALUES ('outbound-application-files', '900003/900003/cv/replacement.pdf');
 DO $$ DECLARE edited public.outboundapplication; BEGIN
     edited := public.modify_outbound_application(900003, '{"cv":"900003/900003/cv/replacement.pdf"}');

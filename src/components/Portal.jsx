@@ -488,11 +488,9 @@ function CoordinatorPortal({ onDeleted, onSignOut, onRetryMaintenanceStatus }) {
         return
       }
 
-      const { data: applications, error: applicationError } = await supabase
-        .from('inboundapplication')
-        .select('nomination_id, application_status, approval_type')
-        .in('nomination_id', loadedNominations.map(({ id }) => id))
-        .neq('application_status', 'Modified')
+      const { data: applications, error: applicationError } = await supabase.rpc('get_partner_nominee_progress', {
+        requested_nomination_ids: loadedNominations.map(({ id }) => id),
+      })
       if (!isCurrent) return
 
       if (applicationError) {

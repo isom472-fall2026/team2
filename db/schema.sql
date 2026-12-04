@@ -2563,46 +2563,26 @@ WITH CHECK (
     AND (email_accepted IS NOT TRUE OR (university = 4 AND email ILIKE '%@ku.edu.kw'))
 );
 
--- Coordinator update validation in a SECURITY DEFINER function to avoid RLS recursion.
--- The "Coordinators can read their own university" policy on partneruniversity reads
--- coordinator, so a direct check of partneruniversity.deleted_at in the coordinator policy
--- would cause infinite recursion. This function bypasses RLS and encapsulates all rules.
-CREATE OR REPLACE FUNCTION public.can_update_coordinator(
-    requested_coordinator_id INT,
-    requested_email_accepted BOOLEAN,
-    requested_university INT
-)
+-- Asked by the coordinator update policy below. Reading partneruniversity there directly would
+-- run its policies, one of which reads coordinator again, and Postgres refuses every coordinator
+-- update as infinite recursion.
+CREATE OR REPLACE FUNCTION public.is_retired_university(requested_university_id INT)
 RETURNS BOOLEAN
-LANGUAGE plpgsql
+LANGUAGE SQL
+STABLE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
-DECLARE
-    university_deleted BOOLEAN;
-BEGIN
-    -- Only KU coordinators can update coordinator profiles
-    IF NOT public.is_ku_coordinator() THEN
-        RETURN FALSE;
-    END IF;
-
-    -- Cannot approve a coordinator for a retired university
-    IF requested_email_accepted IS TRUE THEN
-        SELECT deleted_at IS NOT NULL
-        INTO university_deleted
+    SELECT EXISTS (
+        SELECT 1
         FROM public.partneruniversity
-        WHERE university_id = requested_university;
-
-        IF university_deleted THEN
-            RETURN FALSE;
-        END IF;
-    END IF;
-
-    RETURN TRUE;
-END;
+        WHERE university_id = requested_university_id
+          AND deleted_at IS NOT NULL
+    );
 $$;
 
-REVOKE ALL ON FUNCTION public.can_update_coordinator(INT, BOOLEAN, INT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.can_update_coordinator(INT, BOOLEAN, INT) TO authenticated;
+REVOKE ALL ON FUNCTION public.is_retired_university(INT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.is_retired_university(INT) TO authenticated;
 
 CREATE POLICY "KU coordinators can update coordinator profiles"
 ON public.coordinator
@@ -2610,7 +2590,8 @@ FOR UPDATE
 TO authenticated
 USING ((SELECT public.is_ku_coordinator()))
 WITH CHECK (
-    public.can_update_coordinator(coordinator_id, email_accepted, university)
+    (SELECT public.is_ku_coordinator())
+    AND NOT (email_accepted IS TRUE AND public.is_retired_university(university))
 );
 
 CREATE POLICY "Users and KU coordinators can delete coordinator profiles"
@@ -2793,22 +2774,37 @@ FOR SELECT
 TO authenticated
 USING ((SELECT public.is_ku_coordinator()) AND application_status = 'Draft');
 
-CREATE POLICY "Partner coordinators can read applications for own nominations"
-ON public.inboundapplication
-FOR SELECT
-TO authenticated
-USING (
-    EXISTS (
-        SELECT 1
-        FROM public.studentnominations AS nomination
-        JOIN public.coordinator AS coordinator
-          ON coordinator.coordinator_id = nomination.coordinator_id
-        WHERE nomination.id = inboundapplication.nomination_id
-          AND coordinator.user_id = (SELECT auth.uid())
-          AND coordinator.email_accepted IS TRUE
-    )
-    AND inboundapplication.application_status <> 'Draft'
-);
+-- Partner progress needs the current status of each nominee, including drafts, without exposing the application row.
+CREATE OR REPLACE FUNCTION public.get_partner_nominee_progress(requested_nomination_ids BIGINT[])
+RETURNS TABLE (nomination_id BIGINT, application_status TEXT, approval_type TEXT)
+LANGUAGE SQL
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+    SELECT nomination.id, current_application.application_status::TEXT, current_application.approval_type::TEXT
+    FROM public.studentnominations AS nomination
+    JOIN public.coordinator AS coordinator ON coordinator.coordinator_id = nomination.coordinator_id
+    JOIN public.partneruniversity AS university ON university.university_id = coordinator.university
+    CROSS JOIN LATERAL (
+        SELECT application.application_status, application.approval_type
+        FROM public.inboundapplication AS application
+        WHERE application.nomination_id = nomination.id
+          AND application.application_status <> 'Modified'
+        -- A rejected application can be replaced by a new draft for the same nomination.
+        ORDER BY (application.application_status = 'Rejected'), application.created_at DESC, application.application_id DESC
+        LIMIT 1
+    ) AS current_application
+    WHERE nomination.id = ANY(requested_nomination_ids)
+      AND coordinator.user_id = (SELECT auth.uid())
+      AND coordinator.email_accepted IS TRUE
+      AND coordinator.university <> 4
+      AND university.deleted_at IS NULL
+      AND (SELECT public.get_maintenance_mode()) IS FALSE;
+$$;
+
+REVOKE ALL ON FUNCTION public.get_partner_nominee_progress(BIGINT[]) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_partner_nominee_progress(BIGINT[]) TO authenticated;
 
 CREATE POLICY "Incoming students can read their inbound applications"
 ON public.inboundapplication
@@ -2983,15 +2979,13 @@ ON public.outboundapplication
 FOR UPDATE
 TO authenticated
 USING (
-    EXISTS (
+    tos IS FALSE
+    AND application_status = 'Draft'
+    AND EXISTS (
         SELECT 1
         FROM public.kustudentauth AS student
         WHERE student.user_id = (SELECT auth.uid())
           AND student.student_id = outboundapplication.student_id
-    )
-    AND (
-        (application_status = 'Draft' AND tos IS FALSE)
-        OR (application_status = 'Submitted' AND tos IS TRUE)
     )
 )
 WITH CHECK (
@@ -3005,12 +2999,12 @@ WITH CHECK (
         WHERE student.user_id = (SELECT auth.uid())
           AND student.student_id = outboundapplication.student_id
     )
-    AND EXISTS (
-        SELECT 1
-        FROM public.exchange_cycle AS cycle
-        WHERE cycle.id = outboundapplication.semester_applied_for
-          AND cycle.application_c >= now()
-    )
+        AND EXISTS (
+                SELECT 1
+                FROM public.exchange_cycle AS cycle
+                WHERE cycle.id = outboundapplication.semester_applied_for
+                    AND cycle.application_c >= now()
+        )
 );
 
 CREATE POLICY "KU students can delete their outbound application drafts"

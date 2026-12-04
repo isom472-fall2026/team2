@@ -2983,13 +2983,15 @@ ON public.outboundapplication
 FOR UPDATE
 TO authenticated
 USING (
-    tos IS FALSE
-    AND application_status = 'Draft'
-    AND EXISTS (
+    EXISTS (
         SELECT 1
         FROM public.kustudentauth AS student
         WHERE student.user_id = (SELECT auth.uid())
           AND student.student_id = outboundapplication.student_id
+    )
+    AND (
+        (application_status = 'Draft' AND tos IS FALSE)
+        OR (application_status = 'Submitted' AND tos IS TRUE)
     )
 )
 WITH CHECK (
@@ -3003,12 +3005,12 @@ WITH CHECK (
         WHERE student.user_id = (SELECT auth.uid())
           AND student.student_id = outboundapplication.student_id
     )
-        AND EXISTS (
-                SELECT 1
-                FROM public.exchange_cycle AS cycle
-                WHERE cycle.id = outboundapplication.semester_applied_for
-                    AND cycle.application_c >= now()
-        )
+    AND EXISTS (
+        SELECT 1
+        FROM public.exchange_cycle AS cycle
+        WHERE cycle.id = outboundapplication.semester_applied_for
+          AND cycle.application_c >= now()
+    )
 );
 
 CREATE POLICY "KU students can delete their outbound application drafts"

@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import { Link, Navigate, useLocation } from 'react-router-dom'
 import DateField from './DateField'
 import ConfirmDialog from './ConfirmDialog'
+import { ApplicationTableSkeleton, CardListSkeleton, EmptyList, TableSkeleton } from './ListFeedback'
 import PortalGlobeBackground from './PortalGlobeBackground'
 import { supabase } from '../supabase'
 import { getDatabaseErrorMessage } from '../databaseErrors'
@@ -404,6 +405,7 @@ function CoordinatorPortal({ onDeleted, onSignOut, onRetryMaintenanceStatus }) {
   const [form, setForm] = useState({ studentName: '', studentEmail: '', semester: '' })
   const [cycleForm, setCycleForm] = useState(emptyCycleForm)
   const [cycles, setCycles] = useState([])
+  const [cycleLoadState, setCycleLoadState] = useState('loading')
   const semesters = useMemo(() => [...cycles].sort((left, right) => Number(left.id) - Number(right.id)), [cycles])
   const [coordinators, setCoordinators] = useState([])
   const [withdrawalRequests, setWithdrawalRequests] = useState([])
@@ -456,10 +458,12 @@ function CoordinatorPortal({ onDeleted, onSignOut, onRetryMaintenanceStatus }) {
     const { data, error } = await getCycles()
     if (request !== cycleReadRequest.current) return false
     if (error) {
+      setCycleLoadState((state) => state === 'loading' ? 'error' : state)
       showError(getDatabaseErrorMessage(error))
       return false
     }
     setCycles(newestCycleFirst(data))
+    setCycleLoadState('ready')
     return true
   }
 
@@ -532,10 +536,12 @@ function CoordinatorPortal({ onDeleted, onSignOut, onRetryMaintenanceStatus }) {
       .then(({ data, error }) => {
         if (!isCurrent || cycleRequest !== cycleReadRequest.current) return
         if (error) {
+          setCycleLoadState('error')
           showError(getDatabaseErrorMessage(error))
           return
         }
         setCycles(newestCycleFirst(data))
+        setCycleLoadState('ready')
       })
     if (isKuCoordinator) {
       supabase
@@ -973,7 +979,11 @@ function CoordinatorPortal({ onDeleted, onSignOut, onRetryMaintenanceStatus }) {
         {isKuCoordinator && activeView === 'add-university' && <Suspense fallback={null}><AddPartnerUniversity /></Suspense>}
         {isKuCoordinator && activeView === 'manage-universities' && (
           <Suspense fallback={null}>
-            <ManagePartnerUniversities fallbackCoordinates={partnerUniversityCoordinates} fallbackAirports={partnerUniversityAirports} />
+            <ManagePartnerUniversities
+              fallbackCoordinates={partnerUniversityCoordinates}
+              fallbackAirports={partnerUniversityAirports}
+              onAddUniversity={() => setActiveView('add-university')}
+            />
           </Suspense>
         )}
         {isKuCoordinator && activeView === 'subjects' && <Suspense fallback={null}><SubjectImport /></Suspense>}
@@ -997,7 +1007,16 @@ function CoordinatorPortal({ onDeleted, onSignOut, onRetryMaintenanceStatus }) {
             <h2 id="portal-heading">Manage KU semesters</h2>
             <p>Review the schedules currently available to students and coordinators.</p>
             {status.error && <p className="auth-form__error" role="alert">{status.error}</p>}
-            {cycles.length === 0 ? <div className="portal-empty-state">No KU semesters have been started yet.</div> : (
+            {cycleLoadState === 'loading' ? <CardListSkeleton label="Loading KU semesters..." /> : cycles.length === 0 ? (
+              cycleLoadState === 'ready' && (
+                <EmptyList action={<button className="btn btn--primary" type="button" onClick={() => {
+                  clearStatus()
+                  setActiveView('start')
+                }}>Start a KU semester</button>}>
+                  No KU semesters have been started yet.
+                </EmptyList>
+              )
+            ) : (
               <ul className="cycle-list">
                 {cycles.map((cycle) => (
                   <li key={cycle.id} className="cycle-list__item">
@@ -1069,8 +1088,8 @@ function CoordinatorPortal({ onDeleted, onSignOut, onRetryMaintenanceStatus }) {
             <h2 id="portal-heading">Withdrawal requests</h2>
             <p>Review withdrawal requests from students and decide whether to approve them.</p>
             {status.error && <p className="auth-form__error" role="alert">{status.error}</p>}
-            {isLoadingWithdrawals ? <p role="status">Loading withdrawal requests...</p>
-              : withdrawalRequests.length === 0 ? <div className="portal-empty-state">No withdrawal requests are waiting for review.</div> : (
+            {isLoadingWithdrawals ? <CardListSkeleton label="Loading withdrawal requests..." />
+              : withdrawalRequests.length === 0 ? <EmptyList>No withdrawal requests are waiting for review.</EmptyList> : (
                 <div className="cycle-list">
                   {withdrawalRequests.map((application) => {
                     const withdrawalKey = `${application.application_type}-${application.application_id}`
@@ -1123,8 +1142,8 @@ function CoordinatorPortal({ onDeleted, onSignOut, onRetryMaintenanceStatus }) {
               )}
           </>
         )}
-        {isKuCoordinator && activeView === 'incoming-applications' && <Suspense fallback={null}><CoordinatorApplications key="inbound" type="inbound" /></Suspense>}
-        {isKuCoordinator && activeView === 'outgoing-applications' && <Suspense fallback={null}><CoordinatorApplications key="outbound" type="outbound" /></Suspense>}
+        {isKuCoordinator && activeView === 'incoming-applications' && <Suspense fallback={<ApplicationTableSkeleton />}><CoordinatorApplications key="inbound" type="inbound" /></Suspense>}
+        {isKuCoordinator && activeView === 'outgoing-applications' && <Suspense fallback={<ApplicationTableSkeleton />}><CoordinatorApplications key="outbound" type="outbound" /></Suspense>}
         {isKuCoordinator && activeView === 'support-requests' && <Suspense fallback={null}><CoordinatorSupportRequests /></Suspense>}
         {isKuCoordinator && activeView === 'emergency-contacts' && <Suspense fallback={null}><EmergencyContactLookup /></Suspense>}
         {isKuCoordinator && activeView === 'send-update' && <Suspense fallback={null}><SendApplicationUpdate /></Suspense>}
@@ -1150,8 +1169,15 @@ function CoordinatorPortal({ onDeleted, onSignOut, onRetryMaintenanceStatus }) {
             {(progressError || status.error) && (
               <p className="auth-form__error" role="alert">{progressError || status.error}</p>
             )}
-            {isLoadingNominations || isLoadingProgress ? <p role="status">Loading nominee progress...</p>
-              : visibleProgressNominations.length === 0 ? <p>No nominations found for this KU semester.</p> : (
+            {isLoadingNominations || isLoadingProgress ? (
+              <TableSkeleton label="Loading nominee progress..." columns={['Student', 'Email', 'KU semester', 'Nomination status', 'Application progress']} />
+            ) : visibleProgressNominations.length === 0 ? (
+              !progressError && (
+                <EmptyList action={progressCycle !== 'all' && <button className="btn btn--secondary" type="button" onClick={() => setProgressCycle('all')}>Show all KU semesters</button>}>
+                  {progressCycle === 'all' ? 'No nominations to track yet.' : 'No nominations found for this KU semester.'}
+                </EmptyList>
+              )
+            ) : (
                 <div className="nomination-table-wrap">
                   <table className="nomination-table">
                     <thead>
@@ -1272,8 +1298,11 @@ function CoordinatorPortal({ onDeleted, onSignOut, onRetryMaintenanceStatus }) {
             </div>
           </form>
         )}
-        {isLoadingNominations ? <p role="status">Loading submitted nominations...</p>
-          : visibleNominations.length === 0 ? <p>{activeView === 'cycle-nominations' ? 'No nominations submitted for this KU semester.' : 'No nominations submitted yet.'}</p> : (
+        {isLoadingNominations ? (
+          <TableSkeleton label="Loading submitted nominations..." columns={['Nomination ID', 'Student', 'Email', 'Exchange semester', 'Status', 'Submitted', 'Actions']} />
+        ) : visibleNominations.length === 0 ? (
+          <EmptyList>{activeView === 'cycle-nominations' ? 'No nominations submitted for this KU semester.' : 'No nominations submitted yet.'}</EmptyList>
+        ) : (
             <div className="nomination-table-wrap">
               <table className="nomination-table">
                 <thead>
@@ -1341,8 +1370,8 @@ function CoordinatorPortal({ onDeleted, onSignOut, onRetryMaintenanceStatus }) {
             <h2 id="portal-heading">Coordinator access</h2>
             <p>Review partner coordinator accounts and access requests.</p>
             {status.error && <p className="auth-form__error" role="alert">{status.error}</p>}
-            {isLoadingCoordinators ? <p role="status">Loading coordinator accounts...</p>
-              : coordinators.length === 0 ? <p>No other coordinator accounts found.</p> : (
+            {isLoadingCoordinators ? <TableSkeleton label="Loading coordinator accounts..." columns={['Coordinator', 'Email', 'University', 'Access', 'Actions']} />
+              : coordinators.length === 0 ? <EmptyList>No other coordinator accounts found.</EmptyList> : (
                 <div className="nomination-table-wrap">
                   <table className="nomination-table">
                     <thead>

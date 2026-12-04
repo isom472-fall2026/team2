@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { EmptyList, TableSkeleton } from './ListFeedback'
 import { supabase } from '../supabase'
 import { getDatabaseErrorMessage } from '../databaseErrors'
 import { forgetPartnerUniversities, getCountries, getPartnerUniversities } from '../referenceData'
@@ -41,7 +42,7 @@ function DeleteDialog({ university, coordinatorCount, isDeleting, error, onConfi
   )
 }
 
-export default function ManagePartnerUniversities({ fallbackCoordinates = {}, fallbackAirports = {} }) {
+export default function ManagePartnerUniversities({ fallbackCoordinates = {}, fallbackAirports = {}, onAddUniversity }) {
   const [universities, setUniversities] = useState([])
   const [countries, setCountries] = useState({})
   const [coordinatorCounts, setCoordinatorCounts] = useState({})
@@ -141,8 +142,14 @@ export default function ManagePartnerUniversities({ fallbackCoordinates = {}, fa
       )}
       {message && <p className="add-university__saved" role="status" dir="auto">{message}</p>}
       {loadError && <p className="auth-form__error" role="alert">{loadError}</p>}
-      {isLoading ? <p role="status">Loading partner universities...</p>
-        : universities.length === 0 ? <div className="portal-empty-state">No partner universities yet.</div> : (
+      {isLoading ? <TableSkeleton label="Loading partner universities..." columns={['University', 'Country', 'Closest airport', 'Actions']} />
+        : universities.length === 0 ? (
+          !loadError && (
+            <EmptyList illustration="universities" action={onAddUniversity && <button className="btn btn--primary" type="button" onClick={onAddUniversity}>Add your first university</button>}>
+              No partner universities yet.
+            </EmptyList>
+          )
+        ) : (
           <div className="nomination-table-wrap">
             <table className="nomination-table">
               <thead>

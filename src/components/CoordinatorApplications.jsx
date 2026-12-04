@@ -11,6 +11,7 @@ import AcceptanceLetters from './AcceptanceLetters'
 import InboundScheduleEditor from './InboundSchedule'
 import InboundGradesEditor from './InboundGrades'
 import OutboundCourseChoices from './OutboundCourseChoices'
+import { ApplicationTableHeader, ApplicationTableSkeleton, EmptyList } from './ListFeedback'
 import { loadFilePreviews } from '../filePreviews'
 import './CoordinatorApplications.css'
 import './ApplicationUpdates.css'
@@ -375,38 +376,24 @@ function readGpaBounds(input) {
   return { bounds: { min: min.value, max: max.value } }
 }
 
-function ApplicationList({ applications, profiles, cycles, universities, countries, onManage, onExport, loading, emptyMessage }) {
+function ApplicationList({ applications, profiles, cycles, universities, countries, onManage, onExport }) {
   const names = useMemo(() => ({
     country: new Map(countries.map(({ id, name }) => [Number(id), name])),
     university: new Map(universities.map(({ university_id: id, name }) => [Number(id), name])),
   }), [countries, universities])
 
-  if (loading) return <p role="status">Loading applications...</p>
-  if (applications.length === 0) return <div className="portal-empty-state">{emptyMessage}</div>
-
   return (
     <div className="nomination-table-wrap">
       <table className="nomination-table coordinator-applications__table">
-        <thead>
-          <tr>
-            <th scope="col">Student</th>
-            <th scope="col">Student ID</th>
-            <th scope="col">Destination university</th>
-            <th scope="col">Nationality</th>
-            <th scope="col">Travel semester</th>
-            <th scope="col">GPA</th>
-            <th scope="col">Status</th>
-            <th scope="col" className="coordinator-applications__actions">Actions</th>
-          </tr>
-        </thead>
+        <ApplicationTableHeader />
         <tbody>
-          {applications.map((application) => {
+          {applications.map((application, index) => {
             const profilesByType = profiles[application.type]
             const studentName = getStudentName(application, profilesByType)
             const nationality = names.country.get(Number(application.nationality))
             const university = names.university.get(Number(application.university_id))
             return (
-              <tr key={`${application.type}-${application.application_id}`}>
+              <tr className="list-reveal" key={`${application.type}-${application.application_id}`} data-reveal style={{ '--rd': `${index * 50}ms` }}>
                 <th scope="row">{studentName}</th>
                 <td>{application.student_id || 'Unavailable'}</td>
                 <td>{university || 'Unavailable'}</td>
@@ -463,6 +450,7 @@ export default function CoordinatorApplications({ type: applicationType }) {
   const [currentOrder, setCurrentOrder] = useState('name')
   const [exportError, setExportError] = useState('')
   const sectionRef = useRef(null)
+  const firstFilter = useRef(null)
 
   useEffect(() => {
     let isCurrent = true
@@ -595,6 +583,12 @@ export default function CoordinatorApplications({ type: applicationType }) {
   }
 
   const clearFilters = () => {
+    if (isHistory) {
+      setSearch('')
+      setNationalityFilter('')
+      setUniversityFilter('')
+      return
+    }
     setStatusFilter('')
     setGpaInput(emptyGpaInput)
     setGpaBounds(noGpaBounds)
@@ -636,6 +630,14 @@ export default function CoordinatorApplications({ type: applicationType }) {
     }
   }
 
+  const recordsInSection = isHistory ? historicalRecords : currentRecords
+  const filteredToEmpty = recordsInSection.length > 0 && visibleApplications.length === 0
+  const emptyMessage = filteredToEmpty
+    ? 'No applications match these filters.'
+    : isHistory
+      ? 'No approved applications from previous KU semesters yet.'
+      : 'There are no applications for this KU semester yet.'
+
   return (
     <section ref={sectionRef} className="coordinator-applications" aria-labelledby="portal-heading">
       {isHistory ? (
@@ -652,15 +654,15 @@ export default function CoordinatorApplications({ type: applicationType }) {
         <>
           <h2 id="portal-heading">Current semester {applicationTypeLabel[applicationType]} applications</h2>
           <p>Review applications for the current or upcoming KU semester, including drafts.</p>
-          <p className="coordinator-applications__cycle">
+          {!isLoading && !error && <p className="coordinator-applications__cycle">
             {currentCycle ? `KU semester: ${currentCycle.semester} ${currentCycle.academic_year}` : 'There is no current or upcoming KU semester.'}
-          </p>
+          </p>}
         </>
       )}
       {isHistory && <div className="coordinator-applications__filters">
         <label>
           Search by student {applicationType === 'outbound' ? 'name or ID' : 'name'}
-          <input value={search} onChange={(event) => setSearch(event.target.value)} />
+          <input ref={firstFilter} value={search} onChange={(event) => setSearch(event.target.value)} />
         </label>
         <label>
           Nationality
@@ -689,7 +691,7 @@ export default function CoordinatorApplications({ type: applicationType }) {
           <div className="coordinator-applications__filters" role="group" aria-label="Filter applications">
             <label>
               Status
-              <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+              <select ref={firstFilter} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
                 <option value="">All statuses</option>
                 {(applicationType === 'inbound'
                   ? statusFilterOptions.filter((status) => !approvedStatuses.includes(status)).concat(['Conditional approval', 'Unconditional approval'])
@@ -711,9 +713,11 @@ export default function CoordinatorApplications({ type: applicationType }) {
                 <option value="gpa">GPA, highest first</option>
               </select>
             </label>
-            <button className="btn btn--secondary coordinator-applications__clear" type="button" onClick={clearFilters}>
-              Clear filters
-            </button>
+            {!filteredToEmpty && (
+              <button className="btn btn--secondary coordinator-applications__clear" type="button" onClick={clearFilters}>
+                Clear filters
+              </button>
+            )}
           </div>
           {applicationType === 'inbound' && (
             <p className="coordinator-applications__cycle">Inbound GPAs are compared on KU&apos;s 4.0 scale.</p>
@@ -723,26 +727,34 @@ export default function CoordinatorApplications({ type: applicationType }) {
       )}
       {error && <p className="auth-form__error" role="alert">{error}</p>}
       {exportError && <p className="auth-form__error" role="alert">{exportError}</p>}
-      <p className="coordinator-applications__count" aria-live="polite">
-        {!isHistory && hasCurrentFilters
-          ? `${visibleApplications.length} of ${currentRecords.length} application(s) match the filters`
-          : `${visibleApplications.length} application(s)`}
-      </p>
-      <ApplicationList
-        applications={visibleApplications}
-        profiles={profiles}
-        cycles={data.cycles}
-        universities={data.universities}
-        countries={data.countries}
-        onExport={exportPdf}
-        onManage={manageApplication}
-        loading={isLoading}
-        emptyMessage={isHistory
-          ? 'No approved applications from previous KU semesters match these filters.'
-          : hasCurrentFilters && currentRecords.length > 0
-            ? 'No applications for this KU semester match these filters.'
-            : 'There are no applications for this KU semester yet.'}
-      />
+      {!isLoading && !error && (
+        <p className="coordinator-applications__count" aria-live="polite">
+          {!isHistory && hasCurrentFilters
+            ? `${visibleApplications.length} of ${currentRecords.length} application(s) match the filters`
+            : `${visibleApplications.length} application(s)`}
+        </p>
+      )}
+      {isLoading ? <ApplicationTableSkeleton /> : !error && (
+        visibleApplications.length > 0 ? (
+          <ApplicationList
+            key={section}
+            applications={visibleApplications}
+            profiles={profiles}
+            cycles={data.cycles}
+            universities={data.universities}
+            countries={data.countries}
+            onExport={exportPdf}
+            onManage={manageApplication}
+          />
+        ) : (
+          <EmptyList action={filteredToEmpty && <button className="btn btn--secondary" type="button" onClick={() => {
+            clearFilters()
+            firstFilter.current?.focus()
+          }}>Clear filters</button>}>
+            {emptyMessage}
+          </EmptyList>
+        )
+      )}
       {!isHistory && (
         <div className="coordinator-applications__history-link">
           <button className="btn btn--secondary" type="button" onClick={() => showSection('history')}>

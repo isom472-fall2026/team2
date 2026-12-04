@@ -1,7 +1,8 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
 import DateField from './DateField'
 import ConfirmDialog from './ConfirmDialog'
+import { ApplicationTableSkeleton, CardListSkeleton, EmptyList, TableSkeleton } from './ListFeedback'
 import PortalGlobeBackground from './PortalGlobeBackground'
 import { supabase } from '../supabase'
 import { getDatabaseErrorMessage } from '../databaseErrors'
@@ -401,10 +402,11 @@ function CoordinatorPortal({ onDeleted, onSignOut, onRetryMaintenanceStatus }) {
   const [isSavingNomination, setIsSavingNomination] = useState(false)
   const [pendingDeleteNomination, setPendingDeleteNomination] = useState(null)
   const [isDeletingNomination, setIsDeletingNomination] = useState(false)
-  const [semesters, setSemesters] = useState([])
   const [form, setForm] = useState({ studentName: '', studentEmail: '', semester: '' })
   const [cycleForm, setCycleForm] = useState(emptyCycleForm)
   const [cycles, setCycles] = useState([])
+  const [cycleLoadState, setCycleLoadState] = useState('loading')
+  const semesters = useMemo(() => [...cycles].sort((left, right) => Number(left.id) - Number(right.id)), [cycles])
   const [coordinators, setCoordinators] = useState([])
   const [withdrawalRequests, setWithdrawalRequests] = useState([])
   const [isLoadingWithdrawals, setIsLoadingWithdrawals] = useState(isKuCoordinator)
@@ -420,6 +422,8 @@ function CoordinatorPortal({ onDeleted, onSignOut, onRetryMaintenanceStatus }) {
   )
   const [selectedNominationCycle, setSelectedNominationCycle] = useState(null)
   const [isStartingCycle, setIsStartingCycle] = useState(false)
+  const cycleChangeInProgress = useRef(false)
+  const cycleReadRequest = useRef(0)
   const { status, clearStatus, showError, showSuccess, statusToast } = useStatusToast()
   const [maintenanceError, setMaintenanceError] = useState('')
   const [isUpdatingMaintenance, setIsUpdatingMaintenance] = useState(false)
@@ -447,16 +451,34 @@ function CoordinatorPortal({ onDeleted, onSignOut, onRetryMaintenanceStatus }) {
     showSuccess(nextMode ? 'Maintenance mode enabled. Visitors will see the maintenance page.' : 'Maintenance mode disabled. The website is live again.')
   }
 
-  // Runs after this view starts or edits a cycle, so the shared copy is read again.
+  // A successful change invalidates the cached semester list.
   const loadCycles = async () => {
+    const request = ++cycleReadRequest.current
     forgetCycles()
     const { data, error } = await getCycles()
+    if (request !== cycleReadRequest.current) return false
     if (error) {
+      setCycleLoadState((state) => state === 'loading' ? 'error' : state)
       showError(getDatabaseErrorMessage(error))
       return false
     }
     setCycles(newestCycleFirst(data))
+    setCycleLoadState('ready')
     return true
+  }
+
+  const runCycleChange = async (setBusy, change) => {
+    if (cycleChangeInProgress.current) return
+    cycleChangeInProgress.current = true
+    setBusy(true)
+    try {
+      await change()
+    } catch (error) {
+      showError(getDatabaseErrorMessage(error))
+    } finally {
+      cycleChangeInProgress.current = false
+      setBusy(false)
+    }
   }
 
   useEffect(() => {
@@ -488,11 +510,9 @@ function CoordinatorPortal({ onDeleted, onSignOut, onRetryMaintenanceStatus }) {
         return
       }
 
-      const { data: applications, error: applicationError } = await supabase
-        .from('inboundapplication')
-        .select('nomination_id, application_status, approval_type')
-        .in('nomination_id', loadedNominations.map(({ id }) => id))
-        .neq('application_status', 'Modified')
+      const { data: applications, error: applicationError } = await supabase.rpc('get_partner_nominee_progress', {
+        requested_nomination_ids: loadedNominations.map(({ id }) => id),
+      })
       if (!isCurrent) return
 
       if (applicationError) {
@@ -511,14 +531,17 @@ function CoordinatorPortal({ onDeleted, onSignOut, onRetryMaintenanceStatus }) {
     }
     loadNominations()
 
+    const cycleRequest = ++cycleReadRequest.current
     getCycles()
       .then(({ data, error }) => {
+        if (!isCurrent || cycleRequest !== cycleReadRequest.current) return
         if (error) {
+          setCycleLoadState('error')
           showError(getDatabaseErrorMessage(error))
           return
         }
         setCycles(newestCycleFirst(data))
-        setSemesters([...data].sort((left, right) => Number(left.id) - Number(right.id)))
+        setCycleLoadState('ready')
       })
     if (isKuCoordinator) {
       supabase
@@ -649,132 +672,130 @@ function CoordinatorPortal({ onDeleted, onSignOut, onRetryMaintenanceStatus }) {
 
   const startExchangeCycle = async (event) => {
     event.preventDefault()
-    clearStatus()
-    const validationError = validateCycleForm(cycleForm)
-    if (validationError) {
-      showError(validationError)
-      return
-    }
-    setIsStartingCycle(true)
-    const { data: existingCycle, error: duplicateCheckError } = await supabase
-      .from('exchange_cycle')
-      .select('id')
-      .eq('semester', cycleForm.semester)
-      .eq('academic_year', cycleForm.academicYear)
-      .limit(1)
-      .maybeSingle()
-    if (duplicateCheckError) {
-      showError(getDatabaseErrorMessage(duplicateCheckError))
-      setIsStartingCycle(false)
-      return
-    }
-    if (existingCycle) {
-      showError(`A ${cycleForm.semester} ${cycleForm.academicYear} KU semester already exists.`)
-      setIsStartingCycle(false)
-      return
-    }
-
-    const { data: latestCycle, error: latestCycleError } = await supabase
-      .from('exchange_cycle')
-      .select('id')
-      .order('id', { ascending: false })
-      .limit(1)
-      .maybeSingle()
-    if (latestCycleError) {
-      showError(getDatabaseErrorMessage(latestCycleError))
-      setIsStartingCycle(false)
-      return
-    }
-
-    const { error } = await supabase.from('exchange_cycle').insert({
-      id: (latestCycle?.id ?? 0) + 1,
-      ...cycleDataFromForm(cycleForm),
-    })
-    if (error) {
-      showError(getDatabaseErrorMessage(error))
-    } else {
-      setCycleForm(emptyCycleForm)
-      if (await loadCycles()) {
-        showSuccess('KU semester started.')
-        setActiveView('manage')
+    await runCycleChange(setIsStartingCycle, async () => {
+      clearStatus()
+      const validationError = validateCycleForm(cycleForm)
+      if (validationError) {
+        showError(validationError)
+        return
       }
-    }
-    setIsStartingCycle(false)
+      const { data: existingCycle, error: duplicateCheckError } = await supabase
+        .from('exchange_cycle')
+        .select('id')
+        .eq('semester', cycleForm.semester)
+        .eq('academic_year', cycleForm.academicYear)
+        .limit(1)
+        .maybeSingle()
+      if (duplicateCheckError) {
+        showError(getDatabaseErrorMessage(duplicateCheckError))
+        return
+      }
+      if (existingCycle) {
+        showError(`A ${cycleForm.semester} ${cycleForm.academicYear} KU semester already exists.`)
+        return
+      }
+
+      const { data: latestCycle, error: latestCycleError } = await supabase
+        .from('exchange_cycle')
+        .select('id')
+        .order('id', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+      if (latestCycleError) {
+        showError(getDatabaseErrorMessage(latestCycleError))
+        return
+      }
+
+      const { error } = await supabase.from('exchange_cycle').insert({
+        id: (latestCycle?.id ?? 0) + 1,
+        ...cycleDataFromForm(cycleForm),
+      })
+      if (error) {
+        showError(getDatabaseErrorMessage(error))
+      } else {
+        setCycleForm(emptyCycleForm)
+        if (await loadCycles()) {
+          showSuccess('KU semester started.')
+          setActiveView('manage')
+        }
+      }
+    })
   }
 
   const editExchangeCycle = async (event) => {
     event.preventDefault()
-    clearStatus()
-    const validationError = validateCycleForm(cycleForm)
-    if (validationError) {
-      showError(validationError)
-      return
-    }
+    await runCycleChange(setIsStartingCycle, async () => {
+      clearStatus()
+      const validationError = validateCycleForm(cycleForm)
+      if (validationError) {
+        showError(validationError)
+        return
+      }
 
-    const { data: existingCycle, error: duplicateCheckError } = await supabase
-      .from('exchange_cycle')
-      .select('id')
-      .eq('semester', cycleForm.semester)
-      .eq('academic_year', cycleForm.academicYear)
-      .neq('id', editingCycleId)
-      .limit(1)
-      .maybeSingle()
-    if (duplicateCheckError) {
-      showError(getDatabaseErrorMessage(duplicateCheckError))
-      return
-    }
-    if (existingCycle) {
-      showError(`A ${cycleForm.semester} ${cycleForm.academicYear} KU semester already exists.`)
-      return
-    }
+      const { data: existingCycle, error: duplicateCheckError } = await supabase
+        .from('exchange_cycle')
+        .select('id')
+        .eq('semester', cycleForm.semester)
+        .eq('academic_year', cycleForm.academicYear)
+        .neq('id', editingCycleId)
+        .limit(1)
+        .maybeSingle()
+      if (duplicateCheckError) {
+        showError(getDatabaseErrorMessage(duplicateCheckError))
+        return
+      }
+      if (existingCycle) {
+        showError(`A ${cycleForm.semester} ${cycleForm.academicYear} KU semester already exists.`)
+        return
+      }
 
-    setIsStartingCycle(true)
-    const { data: updatedCycle, error } = await supabase
-      .from('exchange_cycle')
-      .update(cycleDataFromForm(cycleForm))
-      .eq('id', editingCycleId)
-      .select('id')
-      .maybeSingle()
-    setIsStartingCycle(false)
-    if (error) {
-      showError(getDatabaseErrorMessage(error))
-      return
-    }
-    if (!updatedCycle) {
-      showError('The KU semester was not updated. It may have been removed or you may not have permission.')
-      return
-    }
-    if (await loadCycles()) {
-      setEditingCycleId(null)
-      showSuccess('KU semester updated.')
-    }
+      const { data: updatedCycle, error } = await supabase
+        .from('exchange_cycle')
+        .update(cycleDataFromForm(cycleForm))
+        .eq('id', editingCycleId)
+        .select('id')
+        .maybeSingle()
+      if (error) {
+        showError(getDatabaseErrorMessage(error))
+        return
+      }
+      if (!updatedCycle) {
+        showError('The KU semester was not updated. It may have been removed or you may not have permission.')
+        return
+      }
+      if (await loadCycles()) {
+        setEditingCycleId(null)
+        showSuccess('KU semester updated.')
+      }
+    })
   }
 
   const deleteExchangeCycle = async () => {
     if (!pendingDeleteCycle) return
-    const cycle = pendingDeleteCycle
-    clearStatus()
-    setIsDeletingCycle(true)
-    const { data: deletedCycle, error } = await supabase
-      .from('exchange_cycle')
-      .delete()
-      .eq('id', cycle.id)
-      .select('id')
-      .maybeSingle()
-    setIsDeletingCycle(false)
-    if (error) {
-      showError(getDatabaseErrorMessage(error))
-      return
-    }
-    if (!deletedCycle) {
-      showError('The KU semester was not deleted. It may have already been removed or you may not have permission.')
-      return
-    }
-    forgetCycles()
-    setCycles((currentCycles) => currentCycles.filter(({ id }) => id !== cycle.id))
-    if (editingCycleId === cycle.id) setEditingCycleId(null)
-    setPendingDeleteCycle(null)
-    showSuccess('KU semester deleted.')
+    await runCycleChange(setIsDeletingCycle, async () => {
+      const cycle = pendingDeleteCycle
+      clearStatus()
+      const { data: deletedCycle, error } = await supabase
+        .from('exchange_cycle')
+        .delete()
+        .eq('id', cycle.id)
+        .select('id')
+        .maybeSingle()
+      if (error) {
+        showError(getDatabaseErrorMessage(error))
+        return
+      }
+      if (!deletedCycle) {
+        showError('The KU semester was not deleted. It may have already been removed or you may not have permission.')
+        return
+      }
+      cycleReadRequest.current += 1
+      forgetCycles()
+      setCycles((currentCycles) => currentCycles.filter(({ id }) => id !== cycle.id))
+      if (editingCycleId === cycle.id) setEditingCycleId(null)
+      setPendingDeleteCycle(null)
+      showSuccess('KU semester deleted.')
+    })
   }
 
   const submitNomination = async (event) => {
@@ -958,7 +979,11 @@ function CoordinatorPortal({ onDeleted, onSignOut, onRetryMaintenanceStatus }) {
         {isKuCoordinator && activeView === 'add-university' && <Suspense fallback={null}><AddPartnerUniversity /></Suspense>}
         {isKuCoordinator && activeView === 'manage-universities' && (
           <Suspense fallback={null}>
-            <ManagePartnerUniversities fallbackCoordinates={partnerUniversityCoordinates} fallbackAirports={partnerUniversityAirports} />
+            <ManagePartnerUniversities
+              fallbackCoordinates={partnerUniversityCoordinates}
+              fallbackAirports={partnerUniversityAirports}
+              onAddUniversity={() => setActiveView('add-university')}
+            />
           </Suspense>
         )}
         {isKuCoordinator && activeView === 'subjects' && <Suspense fallback={null}><SubjectImport /></Suspense>}
@@ -982,7 +1007,16 @@ function CoordinatorPortal({ onDeleted, onSignOut, onRetryMaintenanceStatus }) {
             <h2 id="portal-heading">Manage KU semesters</h2>
             <p>Review the schedules currently available to students and coordinators.</p>
             {status.error && <p className="auth-form__error" role="alert">{status.error}</p>}
-            {cycles.length === 0 ? <div className="portal-empty-state">No KU semesters have been started yet.</div> : (
+            {cycleLoadState === 'loading' ? <CardListSkeleton label="Loading KU semesters..." /> : cycles.length === 0 ? (
+              cycleLoadState === 'ready' && (
+                <EmptyList action={<button className="btn btn--primary" type="button" onClick={() => {
+                  clearStatus()
+                  setActiveView('start')
+                }}>Start a KU semester</button>}>
+                  No KU semesters have been started yet.
+                </EmptyList>
+              )
+            ) : (
               <ul className="cycle-list">
                 {cycles.map((cycle) => (
                   <li key={cycle.id} className="cycle-list__item">
@@ -1054,8 +1088,8 @@ function CoordinatorPortal({ onDeleted, onSignOut, onRetryMaintenanceStatus }) {
             <h2 id="portal-heading">Withdrawal requests</h2>
             <p>Review withdrawal requests from students and decide whether to approve them.</p>
             {status.error && <p className="auth-form__error" role="alert">{status.error}</p>}
-            {isLoadingWithdrawals ? <p role="status">Loading withdrawal requests...</p>
-              : withdrawalRequests.length === 0 ? <div className="portal-empty-state">No withdrawal requests are waiting for review.</div> : (
+            {isLoadingWithdrawals ? <CardListSkeleton label="Loading withdrawal requests..." />
+              : withdrawalRequests.length === 0 ? <EmptyList>No withdrawal requests are waiting for review.</EmptyList> : (
                 <div className="cycle-list">
                   {withdrawalRequests.map((application) => {
                     const withdrawalKey = `${application.application_type}-${application.application_id}`
@@ -1108,8 +1142,8 @@ function CoordinatorPortal({ onDeleted, onSignOut, onRetryMaintenanceStatus }) {
               )}
           </>
         )}
-        {isKuCoordinator && activeView === 'incoming-applications' && <Suspense fallback={null}><CoordinatorApplications key="inbound" type="inbound" /></Suspense>}
-        {isKuCoordinator && activeView === 'outgoing-applications' && <Suspense fallback={null}><CoordinatorApplications key="outbound" type="outbound" /></Suspense>}
+        {isKuCoordinator && activeView === 'incoming-applications' && <Suspense fallback={<ApplicationTableSkeleton />}><CoordinatorApplications key="inbound" type="inbound" /></Suspense>}
+        {isKuCoordinator && activeView === 'outgoing-applications' && <Suspense fallback={<ApplicationTableSkeleton />}><CoordinatorApplications key="outbound" type="outbound" /></Suspense>}
         {isKuCoordinator && activeView === 'support-requests' && <Suspense fallback={null}><CoordinatorSupportRequests /></Suspense>}
         {isKuCoordinator && activeView === 'emergency-contacts' && <Suspense fallback={null}><EmergencyContactLookup /></Suspense>}
         {isKuCoordinator && activeView === 'send-update' && <Suspense fallback={null}><SendApplicationUpdate /></Suspense>}
@@ -1135,8 +1169,15 @@ function CoordinatorPortal({ onDeleted, onSignOut, onRetryMaintenanceStatus }) {
             {(progressError || status.error) && (
               <p className="auth-form__error" role="alert">{progressError || status.error}</p>
             )}
-            {isLoadingNominations || isLoadingProgress ? <p role="status">Loading nominee progress...</p>
-              : visibleProgressNominations.length === 0 ? <p>No nominations found for this KU semester.</p> : (
+            {isLoadingNominations || isLoadingProgress ? (
+              <TableSkeleton label="Loading nominee progress..." columns={['Student', 'Email', 'KU semester', 'Nomination status', 'Application progress']} />
+            ) : visibleProgressNominations.length === 0 ? (
+              !progressError && (
+                <EmptyList action={progressCycle !== 'all' && <button className="btn btn--secondary" type="button" onClick={() => setProgressCycle('all')}>Show all KU semesters</button>}>
+                  {progressCycle === 'all' ? 'No nominations to track yet.' : 'No nominations found for this KU semester.'}
+                </EmptyList>
+              )
+            ) : (
                 <div className="nomination-table-wrap">
                   <table className="nomination-table">
                     <thead>
@@ -1257,8 +1298,11 @@ function CoordinatorPortal({ onDeleted, onSignOut, onRetryMaintenanceStatus }) {
             </div>
           </form>
         )}
-        {isLoadingNominations ? <p role="status">Loading submitted nominations...</p>
-          : visibleNominations.length === 0 ? <p>{activeView === 'cycle-nominations' ? 'No nominations submitted for this KU semester.' : 'No nominations submitted yet.'}</p> : (
+        {isLoadingNominations ? (
+          <TableSkeleton label="Loading submitted nominations..." columns={['Nomination ID', 'Student', 'Email', 'Exchange semester', 'Status', 'Submitted', 'Actions']} />
+        ) : visibleNominations.length === 0 ? (
+          <EmptyList>{activeView === 'cycle-nominations' ? 'No nominations submitted for this KU semester.' : 'No nominations submitted yet.'}</EmptyList>
+        ) : (
             <div className="nomination-table-wrap">
               <table className="nomination-table">
                 <thead>
@@ -1326,8 +1370,8 @@ function CoordinatorPortal({ onDeleted, onSignOut, onRetryMaintenanceStatus }) {
             <h2 id="portal-heading">Coordinator access</h2>
             <p>Review partner coordinator accounts and access requests.</p>
             {status.error && <p className="auth-form__error" role="alert">{status.error}</p>}
-            {isLoadingCoordinators ? <p role="status">Loading coordinator accounts...</p>
-              : coordinators.length === 0 ? <p>No other coordinator accounts found.</p> : (
+            {isLoadingCoordinators ? <TableSkeleton label="Loading coordinator accounts..." columns={['Coordinator', 'Email', 'University', 'Access', 'Actions']} />
+              : coordinators.length === 0 ? <EmptyList>No other coordinator accounts found.</EmptyList> : (
                 <div className="nomination-table-wrap">
                   <table className="nomination-table">
                     <thead>

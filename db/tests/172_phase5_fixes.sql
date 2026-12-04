@@ -39,6 +39,14 @@ INSERT INTO public.studentnominations(id, coordinator_id, student_name, student_
 VALUES (900001, 900002, 'Demo incoming student', 'incoming@example.invalid', 900001);
 INSERT INTO public.testing_backup(table_name, record_id, original) VALUES ('partneruniversity', '900010', '{"name":"Private synthetic backup"}');
 
+-- Reserve the first generated ID in each direction to test the editor's retry.
+SELECT setseed(0.19);
+INSERT INTO public.inboundapplication(application_id, nomination_id, semester_applied_for, email, first_name, last_name, application_status)
+VALUES (100000000 + floor(random() * 2000000000)::INT, 900001, 900001, 'incoming@example.invalid', 'Occupied', 'Inbound', 'Rejected');
+SELECT setseed(0.29);
+INSERT INTO public.outboundapplication(application_id, first_name, last_name, application_status)
+VALUES (1000000000000000 + floor(random() * 8000000000000000)::BIGINT, 'Occupied', 'Outbound', 'Rejected');
+
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claim.sub = '00000000-0000-0000-0000-000000000001';
 SET LOCAL request.jwt.claims = '{"email":"incoming@example.invalid"}';
@@ -67,6 +75,7 @@ INSERT INTO storage.objects(bucket_id, name) VALUES
 ('inbound-application-files', '900001/900001/cv/replacement.pdf'),
 ('inbound-application-files', '900001/900001/english_evidence/replacement.pdf');
 DO $$ DECLARE edited public.inboundapplication; BEGIN
+    PERFORM setseed(0.19);
     edited := public.modify_inbound_application(900001, '{"english_evidence_type":"TOEFL","cv":"900001/900001/cv/replacement.pdf","english_evidence":"900001/900001/english_evidence/replacement.pdf"}');
     IF edited.cv <> '900001/900001/cv/replacement.pdf'
        OR edited.english_evidence <> '900001/900001/english_evidence/replacement.pdf'
@@ -134,8 +143,18 @@ VALUES (900003, 900003, 900001, 900010, 'Demo', 'Outbound', 3.5, 75, 'Third year
 SELECT pg_temp.expect_error('UPDATE public.outboundapplication SET application_status=''Submitted'' WHERE application_id=900003', '23514');
 INSERT INTO storage.objects(bucket_id,name) VALUES ('outbound-application-files', '900003/900003/cv/test.pdf');
 UPDATE public.outboundapplication SET cv='900003/900003/cv/test.pdf', application_status='Submitted', submitted_at=now(), tos=TRUE WHERE application_id=900003;
+DO $$ BEGIN
+    IF (SELECT application_status FROM public.outboundapplication WHERE application_id=900003) IS DISTINCT FROM 'Submitted' THEN
+        RAISE EXCEPTION 'The student could not submit an outbound draft';
+    END IF;
+    UPDATE public.outboundapplication SET first_name='Changed' WHERE application_id=900003;
+    IF FOUND THEN
+        RAISE EXCEPTION 'The student changed a submitted application outside the version editor';
+    END IF;
+END $$;
 INSERT INTO storage.objects(bucket_id,name) VALUES ('outbound-application-files', '900003/900003/cv/replacement.pdf');
 DO $$ DECLARE edited public.outboundapplication; BEGIN
+    PERFORM setseed(0.29);
     edited := public.modify_outbound_application(900003, '{"cv":"900003/900003/cv/replacement.pdf"}');
     IF edited.cv <> '900003/900003/cv/replacement.pdf' OR edited.original_application_id <> 900003 THEN
         RAISE EXCEPTION 'Outgoing edit lost its CV or version history';

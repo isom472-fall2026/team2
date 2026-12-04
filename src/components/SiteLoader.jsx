@@ -1,10 +1,6 @@
-// The one loading screen for the website status check and the home page's planet. App shows
-// it while the status is unknown and the home page shows the same screen while its planet
-// loads, so a visitor sees a single continuous screen and nothing of the home page mounts
-// until the site is confirmed to be live.
-export default function SiteLoader({ error = false, message = 'Accessing Exchange', detail, actions }) {
+export default function SiteLoader({ error = false, inline = false, message = 'Accessing Exchange', detail, actions }) {
   return (
-    <div className={`ascend-loader${error ? ' ascend-loader--error' : ''}`} role={error ? 'alert' : 'status'} aria-live="polite">
+    <div className={`ascend-loader${error ? ' ascend-loader--error' : ''}${inline ? ' ascend-loader--inline' : ''}`} role={error ? 'alert' : 'status'} aria-live="polite">
       <span className="ascend-loader-mark">Kuwait University</span>
       <div className="ascend-cube" aria-hidden="true">
         <div className="ascend-cube-top" />

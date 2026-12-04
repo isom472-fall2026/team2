@@ -1961,7 +1961,7 @@ DECLARE
     old_row public.inboundapplication;
     new_row public.inboundapplication;
     allowed_changes JSONB;
-    new_application_id INT;
+    inserted_row public.inboundapplication;
     file_fields CONSTANT TEXT[] := ARRAY['passport_copy', 'transcript', 'profile_photo',
         'cv', 'english_evidence', 'criminal_record_certificate'];
     file_field TEXT;
@@ -2025,15 +2025,7 @@ BEGIN
         allowed_changes := allowed_changes || jsonb_build_object(file_field, file_path);
     END LOOP;
 
-    LOOP
-        new_application_id := 100000000 + floor(random() * 2000000000)::INT;
-        EXIT WHEN NOT EXISTS (
-            SELECT 1 FROM public.inboundapplication WHERE application_id = new_application_id
-        );
-    END LOOP;
-
     new_row := jsonb_populate_record(old_row, allowed_changes);
-    new_row.application_id := new_application_id;
     new_row.original_application_id := COALESCE(old_row.original_application_id, old_row.application_id);
     new_row.status_updated_at := now();
 
@@ -2043,9 +2035,19 @@ BEGIN
     SET application_status = 'Modified', status_updated_at = now()
     WHERE application_id = old_row.application_id;
 
-    INSERT INTO public.inboundapplication
-    SELECT (new_row).*
-    RETURNING * INTO new_row;
+    -- Let the unique index arbitrate concurrent inserts, and retry only application ID conflicts.
+    FOR attempt IN 1..5 LOOP
+        new_row.application_id := 100000000 + floor(random() * 2000000000)::INT;
+        INSERT INTO public.inboundapplication
+        SELECT (new_row).*
+        ON CONFLICT (application_id) DO NOTHING
+        RETURNING * INTO inserted_row;
+        EXIT WHEN FOUND;
+    END LOOP;
+    IF inserted_row.application_id IS NULL THEN
+        RAISE EXCEPTION 'Could not allocate an application ID. Please save your changes again.';
+    END IF;
+    new_row := inserted_row;
 
     -- The student's inbox and the coordinator's history follow the current version.
     UPDATE public.updates
@@ -2092,7 +2094,7 @@ DECLARE
     old_row public.outboundapplication;
     new_row public.outboundapplication;
     allowed_changes JSONB;
-    new_application_id BIGINT;
+    inserted_row public.outboundapplication;
     file_fields CONSTANT TEXT[] := ARRAY['civil_id_copy', 'passport_copy', 'transcript', 'profile_photo', 'cv'];
     file_field TEXT;
     file_path TEXT;
@@ -2155,15 +2157,6 @@ BEGIN
         allowed_changes := allowed_changes || jsonb_build_object(file_field, file_path);
     END LOOP;
 
-    -- Same shape as the ids the student portal creates: milliseconds followed by three digits.
-    LOOP
-        new_application_id := floor(extract(epoch FROM clock_timestamp()) * 1000)::BIGINT * 1000
-            + 100 + floor(random() * 900)::BIGINT;
-        EXIT WHEN NOT EXISTS (
-            SELECT 1 FROM public.outboundapplication WHERE application_id = new_application_id
-        );
-    END LOOP;
-
     new_row := jsonb_populate_record(old_row, allowed_changes);
 
     -- The same rules a new application meets: a semester still taking applications and a
@@ -2188,7 +2181,6 @@ BEGIN
             ERRCODE = '22023',
             MESSAGE = 'Choose an available partner university';
     END IF;
-    new_row.application_id := new_application_id;
     new_row.original_application_id := COALESCE(old_row.original_application_id, old_row.application_id);
     new_row.status_updated_at := now();
 
@@ -2198,9 +2190,19 @@ BEGIN
     SET application_status = 'Modified', status_updated_at = now()
     WHERE application_id = old_row.application_id;
 
-    INSERT INTO public.outboundapplication
-    SELECT (new_row).*
-    RETURNING * INTO new_row;
+    -- Let the unique index arbitrate concurrent inserts, and retry only application ID conflicts.
+    FOR attempt IN 1..5 LOOP
+        new_row.application_id := 1000000000000000 + floor(random() * 8000000000000000)::BIGINT;
+        INSERT INTO public.outboundapplication
+        SELECT (new_row).*
+        ON CONFLICT (application_id) DO NOTHING
+        RETURNING * INTO inserted_row;
+        EXIT WHEN FOUND;
+    END LOOP;
+    IF inserted_row.application_id IS NULL THEN
+        RAISE EXCEPTION 'Could not allocate an application ID. Please save your changes again.';
+    END IF;
+    new_row := inserted_row;
 
     -- Keep the old version's proposed courses as evidence while its edited copy starts
     -- with the same list, ready for the student's next changes.
@@ -2774,21 +2776,37 @@ FOR SELECT
 TO authenticated
 USING ((SELECT public.is_ku_coordinator()) AND application_status = 'Draft');
 
-CREATE POLICY "Partner coordinators can read applications for own nominations"
-ON public.inboundapplication
-FOR SELECT
-TO authenticated
-USING (
-    EXISTS (
-        SELECT 1
-        FROM public.studentnominations AS nomination
-        JOIN public.coordinator AS coordinator
-          ON coordinator.coordinator_id = nomination.coordinator_id
-        WHERE nomination.id = inboundapplication.nomination_id
-          AND coordinator.user_id = (SELECT auth.uid())
-          AND coordinator.email_accepted IS TRUE
-    )
-);
+-- Partner progress needs the current status of each nominee, including drafts, without exposing the application row.
+CREATE OR REPLACE FUNCTION public.get_partner_nominee_progress(requested_nomination_ids BIGINT[])
+RETURNS TABLE (nomination_id BIGINT, application_status TEXT, approval_type TEXT)
+LANGUAGE SQL
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+    SELECT nomination.id, current_application.application_status::TEXT, current_application.approval_type::TEXT
+    FROM public.studentnominations AS nomination
+    JOIN public.coordinator AS coordinator ON coordinator.coordinator_id = nomination.coordinator_id
+    JOIN public.partneruniversity AS university ON university.university_id = coordinator.university
+    CROSS JOIN LATERAL (
+        SELECT application.application_status, application.approval_type
+        FROM public.inboundapplication AS application
+        WHERE application.nomination_id = nomination.id
+          AND application.application_status <> 'Modified'
+        -- A rejected application can be replaced by a new draft for the same nomination.
+        ORDER BY (application.application_status = 'Rejected'), application.created_at DESC, application.application_id DESC
+        LIMIT 1
+    ) AS current_application
+    WHERE nomination.id = ANY(requested_nomination_ids)
+      AND coordinator.user_id = (SELECT auth.uid())
+      AND coordinator.email_accepted IS TRUE
+      AND coordinator.university <> 4
+      AND university.deleted_at IS NULL
+      AND (SELECT public.get_maintenance_mode()) IS FALSE;
+$$;
+
+REVOKE ALL ON FUNCTION public.get_partner_nominee_progress(BIGINT[]) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_partner_nominee_progress(BIGINT[]) TO authenticated;
 
 CREATE POLICY "Incoming students can read their inbound applications"
 ON public.inboundapplication
@@ -4029,6 +4047,8 @@ WHERE application_status NOT IN ('Rejected', 'Modified');
 -- those reads, and Postgres does not index foreign keys by itself (issue #190).
 CREATE INDEX IF NOT EXISTS inboundapplication_student_idx ON public.inboundapplication (student_id);
 CREATE INDEX IF NOT EXISTS outboundapplication_student_idx ON public.outboundapplication (student_id);
+CREATE INDEX IF NOT EXISTS inboundapplication_original_idx ON public.inboundapplication (original_application_id);
+CREATE INDEX IF NOT EXISTS outboundapplication_original_idx ON public.outboundapplication (original_application_id);
 CREATE INDEX IF NOT EXISTS studentnominations_coordinator_idx ON public.studentnominations (coordinator_id);
 CREATE INDEX IF NOT EXISTS studentnominations_semester_idx ON public.studentnominations (semester);
 

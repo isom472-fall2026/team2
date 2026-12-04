@@ -13,6 +13,18 @@ import {
 const PartnerUniversityMap = lazy(() => import('./PartnerUniversityMap'))
 const carouselPixelsPerSecond = 48
 
+function readCarouselGeometry(track, repeat) {
+  const start = track.getBoundingClientRect().left
+  return {
+    cardOffsets: Array.from(track.children, (card) => card.getBoundingClientRect().left - start),
+    loopWidth: repeat ? repeat.getBoundingClientRect().left - start : 0,
+  }
+}
+
+function firstVisibleCard(cardOffsets, position) {
+  return Math.max(0, cardOffsets.findIndex((offset) => offset >= position - 1))
+}
+
 function UniversityCardContents({ university }) {
   return (
     <>
@@ -54,8 +66,10 @@ export default function PartnerUniversitiesRoute() {
   const [selectedUniversityId, setSelectedUniversityId] = useState(null)
   const [showAirport, setShowAirport] = useState(false)
   const [focusedCard, setFocusedCard] = useState(0)
+  const [carouselOverflows, setCarouselOverflows] = useState(false)
   const [canAutoScroll, setCanAutoScroll] = useState(false)
   const [isAutoScrollPaused, setIsAutoScrollPaused] = useState(false)
+  const carouselArrows = useRef(null)
   const viewportRef = useRef(null)
   const trackRef = useRef(null)
   const repeatedTrackRef = useRef(null)
@@ -147,7 +161,9 @@ export default function PartnerUniversitiesRoute() {
     const updateAvailability = () => {
       const { paddingLeft, paddingRight } = getComputedStyle(viewport)
       const availableWidth = viewport.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)
-      setCanAutoScroll(!motionPreference.matches && track.offsetWidth > availableWidth + 1)
+      const overflows = track.offsetWidth > availableWidth + 1
+      setCarouselOverflows(overflows)
+      setCanAutoScroll(overflows && !motionPreference.matches)
     }
     const observer = new ResizeObserver(updateAvailability)
     observer.observe(viewport)
@@ -169,17 +185,11 @@ export default function PartnerUniversitiesRoute() {
     if (!viewport || !track || !repeat) return undefined
     const canHover = window.matchMedia('(hover: hover)')
 
-    let loopWidth = 0
-    let cardOffsets = []
-    const measureTrack = () => {
-      const start = track.getBoundingClientRect().left
-      loopWidth = repeat.getBoundingClientRect().left - start
-      cardOffsets = Array.from(track.children, (card) => card.getBoundingClientRect().left - start)
-    }
+    let geometry = readCarouselGeometry(track, repeat)
+    const measureTrack = () => { geometry = readCarouselGeometry(track, repeat) }
     const observer = new ResizeObserver(measureTrack)
     observer.observe(viewport)
     observer.observe(track)
-    measureTrack()
 
     let frameId
     let lastFrameTime
@@ -191,19 +201,23 @@ export default function PartnerUniversitiesRoute() {
 
     const advanceCarousel = (now) => {
       const actualPosition = viewport.scrollLeft
-      const isInteracting = viewport.matches(':focus-within, :active') || (canHover.matches && viewport.matches(':hover'))
+      const arrows = carouselArrows.current
+      const isUsingArrows = arrows?.contains(document.activeElement) && document.activeElement.matches(':focus-visible')
+      const isHovering = canHover.matches && (viewport.matches(':hover') || arrows?.matches(':hover'))
+      const isInteracting = viewport.matches(':focus-within, :active') || isUsingArrows || isHovering
       if (document.hidden || isInteracting || actualPosition !== lastWrittenPosition) {
         scrollPosition = actualPosition
         lastWrittenPosition = actualPosition
         resetFrameTime()
       } else {
+        const { cardOffsets, loopWidth } = geometry
         if (lastFrameTime !== undefined && loopWidth > 0) {
           // Keep the fractional distance because browsers can round the native scroll position.
           scrollPosition = (scrollPosition + (now - lastFrameTime) * carouselPixelsPerSecond / 1000) % loopWidth
           viewport.scrollLeft = scrollPosition
           lastWrittenPosition = viewport.scrollLeft
 
-          const visibleCard = Math.max(0, cardOffsets.findIndex((offset) => offset >= scrollPosition))
+          const visibleCard = firstVisibleCard(cardOffsets, scrollPosition)
           if (visibleCard !== lastTabStop) {
             lastTabStop = visibleCard
             setFocusedCard(visibleCard)
@@ -245,6 +259,22 @@ export default function PartnerUniversitiesRoute() {
     trackRef.current?.children[wrappedIndex]?.focus()
   }
 
+  const scrollWithArrow = (direction, control) => {
+    const viewport = viewportRef.current
+    const { cardOffsets, loopWidth } = readCarouselGeometry(trackRef.current, repeatedTrackRef.current)
+    const lastPosition = viewport.scrollWidth - viewport.clientWidth
+    // A finite strip can reach its end before the last card reaches the leading edge.
+    const stops = loopWidth > 0 ? cardOffsets : [...cardOffsets.filter((offset) => offset < lastPosition - 1), lastPosition]
+    const position = loopWidth > 0 ? viewport.scrollLeft % loopWidth : viewport.scrollLeft
+    const destination = direction === 'next'
+      ? stops.find((offset) => offset > position + 1) ?? stops[0]
+      : stops.findLast((offset) => offset < position - 1) ?? stops.at(-1)
+
+    control.focus({ preventScroll: true })
+    viewport.scrollLeft = destination
+    setFocusedCard(firstVisibleCard(cardOffsets, viewport.scrollLeft))
+  }
+
   const navigateCards = (event, index) => {
     const targetIndex = {
       ArrowLeft: index - 1,
@@ -280,7 +310,7 @@ export default function PartnerUniversitiesRoute() {
       {!isLoading && !error && universities.length > 0 && (
         <>
           <div className="partner-directory__carousel" role="group" aria-label="Partner university carousel">
-            {universities.length > 1 && (
+            {carouselOverflows && (
               <div className="partner-directory__carousel-controls">
                 {canAutoScroll && (
                   <button
@@ -293,8 +323,10 @@ export default function PartnerUniversitiesRoute() {
                     {isAutoScrollPaused ? 'Play' : 'Pause'}
                   </button>
                 )}
-                <button className="btn btn--secondary" type="button" onClick={() => focusCard(focusedCard - 1)} aria-label="Previous university" aria-controls="partner-university-cards">‹</button>
-                <button className="btn btn--secondary" type="button" onClick={() => focusCard(focusedCard + 1)} aria-label="Next university" aria-controls="partner-university-cards">›</button>
+                <div className="partner-directory__carousel-arrows" ref={carouselArrows}>
+                  <button className="btn btn--secondary" type="button" onClick={(event) => scrollWithArrow('previous', event.currentTarget)} aria-label="Previous university" aria-controls="partner-university-cards">‹</button>
+                  <button className="btn btn--secondary" type="button" onClick={(event) => scrollWithArrow('next', event.currentTarget)} aria-label="Next university" aria-controls="partner-university-cards">›</button>
+                </div>
               </div>
             )}
             <div className={`partner-directory__viewport${canAutoScroll ? ' partner-directory__viewport--looping' : ''}`} ref={viewportRef}>

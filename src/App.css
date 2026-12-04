@@ -2412,6 +2412,11 @@ svg { display: block; flex-shrink: 0; }
   padding-inline: 8px;
 }
 
+.partner-directory__carousel-arrows {
+  display: flex;
+  gap: 8px;
+}
+
 .partner-directory__carousel-controls .btn {
   width: 44px;
   height: 44px;

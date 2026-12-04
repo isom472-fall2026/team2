@@ -28,6 +28,7 @@ html.lenis.lenis-stopped { overflow: hidden; }
 .ascend-page { position: relative; z-index: 1; visibility: hidden; opacity: 0; }
 .ascend-page--ready { visibility: visible; opacity: 1; transition: opacity .55s ease; }
 .ascend-loader { position: fixed; z-index: 2; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: var(--bg); color: var(--ink); }
+.ascend-loader--inline { position: static; min-height: calc(100svh - var(--navbar-height)); --accent: var(--action); --muted: var(--text-muted); }
 .ascend-loader-mark { color: var(--accent); font-size: clamp(22px, 3vw, 28px); font-weight: 800; letter-spacing: .06em; text-align: center; }
 /* The cube spins on its vertical axis, tilted towards the viewer; its glow is a blurred copy
    of the top face pushed below it. Light mode uses the page accent so it shows on the sky blue. */
@@ -144,6 +145,7 @@ html.lenis.lenis-stopped { overflow: hidden; }
   html:has(.ascend-home) { scroll-behavior: auto; }
   .ascend-home [data-reveal] { opacity: 1; transform: none; transition: none; }
   .ascend-cube { animation-duration: 12s; }
+  .ascend-loader--inline .ascend-cube { animation: none; }
   .ascend-page--ready { transition: none; }
   .exchange-feature-card, .ascend-button { transition: none; }
 }

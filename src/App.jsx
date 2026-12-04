@@ -356,7 +356,11 @@ function App() {
                 <Route path="/portal/applications/outbound/:applicationId" element={<ManageApplicationRoute type="outbound" />} />
                 <Route path="/portal/applications/inbound/:applicationId" element={<ManageApplicationRoute type="inbound" />} />
               </Route>
-              <Route path="/partners" element={<PartnerUniversitiesRoute />} />
+              <Route path="/partners" element={
+                <Suspense fallback={<SiteLoader inline message="Loading partner universities…" />}>
+                  <PartnerUniversitiesRoute />
+                </Suspense>
+              } />
               <Route path="/about" element={<ExchangeProgramInfo />} />
               <Route path="/blog" element={<Blog />} />
               <Route path="/erd" element={<ErdPage />} />

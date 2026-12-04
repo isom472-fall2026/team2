@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { EmptyList, LoadingLabel, Skeleton } from './ListFeedback'
+import { EmptyList } from './ListFeedback'
+import SiteLoader from './SiteLoader'
 import { supabase } from '../supabase'
 import { getDatabaseErrorMessage } from '../databaseErrors'
 import {
@@ -12,6 +13,7 @@ import {
 
 const PartnerUniversityMap = lazy(() => import('./PartnerUniversityMap'))
 const carouselPixelsPerSecond = 48
+const carouselArrowDuration = 320
 
 function readCarouselGeometry(track, repeat) {
   const start = track.getBoundingClientRect().left
@@ -23,6 +25,10 @@ function readCarouselGeometry(track, repeat) {
 
 function firstVisibleCard(cardOffsets, position) {
   return Math.max(0, cardOffsets.findIndex((offset) => offset >= position - 1))
+}
+
+function wrapPosition(position, loopWidth) {
+  return ((position % loopWidth) + loopWidth) % loopWidth
 }
 
 function UniversityCardContents({ university }) {
@@ -37,24 +43,6 @@ function UniversityCardContents({ university }) {
       </span>
       <span className="partner-directory__university-name">{university.name}</span>
     </>
-  )
-}
-
-function DirectorySkeleton() {
-  return (
-    <div className="partner-directory__carousel">
-      <LoadingLabel>Loading partner universities...</LoadingLabel>
-      <div className="partner-directory__viewport partner-directory__viewport--loading" aria-hidden="true">
-        <div className="partner-directory__track">
-          {[0, 1, 2, 3, 4].map((card) => (
-            <div className="partner-directory__university partner-directory__university--loading" key={card}>
-              <Skeleton variant="logo" />
-              <Skeleton variant="heading" />
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
   )
 }
 
@@ -73,9 +61,15 @@ export default function PartnerUniversitiesRoute() {
   const viewportRef = useRef(null)
   const trackRef = useRef(null)
   const repeatedTrackRef = useRef(null)
+  const arrowAnimation = useRef(null)
   const detailsHeading = useRef(null)
   const detailsTrigger = useRef(null)
   const focusDetails = useRef(false)
+  const cancelArrowAnimation = useCallback(() => {
+    if (!arrowAnimation.current) return
+    window.cancelAnimationFrame(arrowAnimation.current.frameId)
+    arrowAnimation.current = null
+  }, [])
 
   useEffect(() => {
     let isCurrent = true
@@ -119,7 +113,11 @@ export default function PartnerUniversitiesRoute() {
       }
       setIsLoading(false)
     }
-    loadUniversities()
+    loadUniversities().catch((loadError) => {
+      if (!isCurrent) return
+      setError(getDatabaseErrorMessage(loadError))
+      setIsLoading(false)
+    })
 
     return () => {
       isCurrent = false
@@ -177,6 +175,8 @@ export default function PartnerUniversitiesRoute() {
     }
   }, [universities.length])
 
+  useEffect(() => cancelArrowAnimation, [canAutoScroll, cancelArrowAnimation])
+
   useEffect(() => {
     if (!canAutoScroll || isAutoScrollPaused || selectedUniversityId !== null) return undefined
     const viewport = viewportRef.current
@@ -205,7 +205,7 @@ export default function PartnerUniversitiesRoute() {
       const isUsingArrows = arrows?.contains(document.activeElement) && document.activeElement.matches(':focus-visible')
       const isHovering = canHover.matches && (viewport.matches(':hover') || arrows?.matches(':hover'))
       const isInteracting = viewport.matches(':focus-within, :active') || isUsingArrows || isHovering
-      if (document.hidden || isInteracting || actualPosition !== lastWrittenPosition) {
+      if (document.hidden || arrowAnimation.current || isInteracting || actualPosition !== lastWrittenPosition) {
         scrollPosition = actualPosition
         lastWrittenPosition = actualPosition
         resetFrameTime()
@@ -265,14 +265,39 @@ export default function PartnerUniversitiesRoute() {
     const lastPosition = viewport.scrollWidth - viewport.clientWidth
     // A finite strip can reach its end before the last card reaches the leading edge.
     const stops = loopWidth > 0 ? cardOffsets : [...cardOffsets.filter((offset) => offset < lastPosition - 1), lastPosition]
-    const position = loopWidth > 0 ? viewport.scrollLeft % loopWidth : viewport.scrollLeft
-    const destination = direction === 'next'
-      ? stops.find((offset) => offset > position + 1) ?? stops[0]
-      : stops.findLast((offset) => offset < position - 1) ?? stops.at(-1)
+    const from = arrowAnimation.current?.position ?? viewport.scrollLeft
+    const target = arrowAnimation.current?.destination ?? from
+    const position = loopWidth > 0 ? wrapPosition(target, loopWidth) : target
+    const lapStart = target - position
+    const next = stops.find((offset) => offset > position + 1) ?? stops[0] + loopWidth
+    const previous = stops.findLast((offset) => offset < position - 1) ?? stops.at(-1) - loopWidth
+    const destination = lapStart + (direction === 'next' ? next : previous)
 
     control.focus({ preventScroll: true })
-    viewport.scrollLeft = destination
-    setFocusedCard(firstVisibleCard(cardOffsets, viewport.scrollLeft))
+    cancelArrowAnimation()
+    if (loopWidth <= 0) {
+      viewport.scrollLeft = destination
+      setFocusedCard(firstVisibleCard(cardOffsets, viewport.scrollLeft))
+      return
+    }
+
+    let startTime
+    const motion = { destination, position: from, frameId: null }
+    const animateArrow = (now) => {
+      startTime ??= now
+      const progress = Math.min((now - startTime) / carouselArrowDuration, 1)
+      const eased = progress * progress * (3 - 2 * progress)
+      motion.position = from + (destination - from) * eased
+      viewport.scrollLeft = wrapPosition(motion.position, loopWidth)
+      if (progress === 1) {
+        arrowAnimation.current = null
+        setFocusedCard(firstVisibleCard(cardOffsets, viewport.scrollLeft))
+      } else {
+        motion.frameId = window.requestAnimationFrame(animateArrow)
+      }
+    }
+    arrowAnimation.current = motion
+    motion.frameId = window.requestAnimationFrame(animateArrow)
   }
 
   const navigateCards = (event, index) => {
@@ -287,6 +312,8 @@ export default function PartnerUniversitiesRoute() {
     focusCard(targetIndex)
   }
 
+  if (isLoading) return <SiteLoader inline message="Loading partner universities…" />
+
   return (
     <section className="partner-directory" aria-labelledby="partner-directory-heading" onKeyDown={(event) => {
       if (event.key === 'Escape' && selectedUniversity && !event.defaultPrevented) {
@@ -298,16 +325,15 @@ export default function PartnerUniversitiesRoute() {
         <h1 id="partner-directory-heading">Our partner universities</h1>
         <p>Explore the institutions that make exchange opportunities around the world possible.</p>
       </div>
-      {isLoading && <DirectorySkeleton />}
       {error && <p className="partner-directory__status partner-directory__status--error" role="alert">{error}</p>}
-      {!isLoading && !error && universities.length === 0 && (
+      {!error && universities.length === 0 && (
         <div className="partner-directory__carousel">
           <EmptyList illustration="universities" action={<Link className="btn btn--secondary" to="/about">Explore the exchange program</Link>}>
             No partner universities are available yet.
           </EmptyList>
         </div>
       )}
-      {!isLoading && !error && universities.length > 0 && (
+      {!error && universities.length > 0 && (
         <>
           <div className="partner-directory__carousel" role="group" aria-label="Partner university carousel">
             {carouselOverflows && (
@@ -329,7 +355,12 @@ export default function PartnerUniversitiesRoute() {
                 </div>
               </div>
             )}
-            <div className={`partner-directory__viewport${canAutoScroll ? ' partner-directory__viewport--looping' : ''}`} ref={viewportRef}>
+            <div
+              className={`partner-directory__viewport${canAutoScroll ? ' partner-directory__viewport--looping' : ''}`}
+              ref={viewportRef}
+              onPointerDown={cancelArrowAnimation}
+              onWheel={cancelArrowAnimation}
+            >
               <div className="partner-directory__track" id="partner-university-cards">
                 <div className="partner-directory__sequence" ref={trackRef}>
                   {universities.map((university, index) => (
@@ -343,7 +374,10 @@ export default function PartnerUniversitiesRoute() {
                       aria-expanded={university.university_id === selectedUniversityId}
                       aria-controls="partner-university-details"
                       aria-keyshortcuts="ArrowLeft ArrowRight Home End Enter Escape"
-                      onFocus={() => setFocusedCard(index)}
+                      onFocus={() => {
+                        cancelArrowAnimation()
+                        setFocusedCard(index)
+                      }}
                       onKeyDown={(event) => navigateCards(event, index)}
                       onClick={(event) => openDetails(university.university_id, event.currentTarget)}
                     >

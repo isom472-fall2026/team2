@@ -1585,7 +1585,6 @@ svg { display: block; flex-shrink: 0; }
 
 .list-skeleton--heading { width: min(55%, 14rem); height: 1.25rem; }
 .list-skeleton--button { width: 3.5rem; height: 2.1rem; }
-.list-skeleton--logo { width: 128px; height: 128px; border-radius: var(--radius-md); }
 .list-skeleton-card { display: grid; gap: 14px; }
 .list-skeleton-card .list-skeleton--line:last-child { width: 48%; }
 .nomination-table tr:nth-child(even) .list-skeleton--line { width: 54%; }
@@ -2439,11 +2438,6 @@ svg { display: block; flex-shrink: 0; }
   scroll-snap-type: x proximity;
 }
 
-.partner-directory__viewport--loading {
-  padding-top: 56px;
-  overflow: hidden;
-}
-
 .partner-directory__viewport--looping {
   scroll-snap-type: none;
   scrollbar-width: none;
@@ -2485,10 +2479,6 @@ svg { display: block; flex-shrink: 0; }
 .partner-directory__details-copy h2:focus-visible {
   outline: 2px solid var(--neon);
   outline-offset: 3px;
-}
-
-.partner-directory__university--loading {
-  pointer-events: none;
 }
 
 .partner-directory__logo {

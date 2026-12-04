@@ -2421,6 +2421,12 @@ svg { display: block; flex-shrink: 0; }
   line-height: 1;
 }
 
+.partner-directory__carousel-controls .partner-directory__rotation {
+  width: auto;
+  padding-inline: 14px;
+  font-size: .85rem;
+}
+
 .partner-directory__viewport {
   padding: 12px 8px;
   overflow: auto hidden;

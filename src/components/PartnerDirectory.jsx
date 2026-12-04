@@ -11,6 +11,7 @@ import {
 } from '../partnerUniversities'
 
 const PartnerUniversityMap = lazy(() => import('./PartnerUniversityMap'))
+const carouselIntervalMs = 4000
 
 function DirectorySkeleton() {
   return (
@@ -38,6 +39,9 @@ export default function PartnerUniversitiesRoute() {
   const [selectedUniversityId, setSelectedUniversityId] = useState(null)
   const [showAirport, setShowAirport] = useState(false)
   const [focusedCard, setFocusedCard] = useState(0)
+  const [canAutoScroll, setCanAutoScroll] = useState(false)
+  const [isAutoScrollPaused, setIsAutoScrollPaused] = useState(false)
+  const viewportRef = useRef(null)
   const trackRef = useRef(null)
   const detailsHeading = useRef(null)
   const detailsTrigger = useRef(null)
@@ -118,6 +122,56 @@ export default function PartnerUniversitiesRoute() {
     detailsHeading.current?.focus()
   }, [selectedUniversityId])
 
+  useEffect(() => {
+    const viewport = viewportRef.current
+    const track = trackRef.current
+    if (!viewport || !track || universities.length < 2) return undefined
+
+    const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const updateAvailability = () => {
+      setCanAutoScroll(!motionPreference.matches && viewport.scrollWidth > viewport.clientWidth + 1)
+    }
+    const observer = new ResizeObserver(updateAvailability)
+    observer.observe(viewport)
+    observer.observe(track)
+    motionPreference.addEventListener('change', updateAvailability)
+    updateAvailability()
+
+    return () => {
+      observer.disconnect()
+      motionPreference.removeEventListener('change', updateAvailability)
+    }
+  }, [universities.length])
+
+  useEffect(() => {
+    if (!canAutoScroll || isAutoScrollPaused || selectedUniversityId !== null) return undefined
+    const viewport = viewportRef.current
+    const track = trackRef.current
+    if (!viewport || !track) return undefined
+    const canHover = window.matchMedia('(hover: hover)')
+
+    const advanceCarousel = () => {
+      if (document.hidden || viewport.matches(':focus-within') || (canHover.matches && viewport.matches(':hover'))) return
+
+      const end = viewport.scrollWidth - viewport.clientWidth
+      if (viewport.scrollLeft >= end - 1) {
+        viewport.scrollTo({ left: 0 })
+        setFocusedCard(0)
+        return
+      }
+
+      const trackStart = track.getBoundingClientRect().left
+      const cardOffsets = Array.from(track.children, (card) => card.getBoundingClientRect().left - trackStart)
+      const nextCard = cardOffsets.findIndex((offset) => offset > viewport.scrollLeft + 1)
+      if (nextCard === -1) return
+      viewport.scrollTo({ left: Math.min(end, cardOffsets[nextCard]), behavior: 'smooth' })
+      setFocusedCard(nextCard)
+    }
+
+    const timer = window.setInterval(advanceCarousel, carouselIntervalMs)
+    return () => window.clearInterval(timer)
+  }, [canAutoScroll, isAutoScrollPaused, selectedUniversityId])
+
   const openDetails = (universityId, trigger) => {
     detailsTrigger.current = trigger
     if (universityId === selectedUniversityId) detailsHeading.current?.focus()
@@ -178,11 +232,22 @@ export default function PartnerUniversitiesRoute() {
           <div className="partner-directory__carousel" role="group" aria-label="Partner university carousel">
             {universities.length > 1 && (
               <div className="partner-directory__carousel-controls">
+                {canAutoScroll && (
+                  <button
+                    className="btn btn--secondary partner-directory__rotation"
+                    type="button"
+                    aria-label={isAutoScrollPaused ? 'Play automatic scrolling' : 'Pause automatic scrolling'}
+                    aria-controls="partner-university-cards"
+                    onClick={() => setIsAutoScrollPaused((paused) => !paused)}
+                  >
+                    {isAutoScrollPaused ? 'Play' : 'Pause'}
+                  </button>
+                )}
                 <button className="btn btn--secondary" type="button" onClick={() => focusCard(focusedCard - 1)} aria-label="Previous university" aria-controls="partner-university-cards">‹</button>
                 <button className="btn btn--secondary" type="button" onClick={() => focusCard(focusedCard + 1)} aria-label="Next university" aria-controls="partner-university-cards">›</button>
               </div>
             )}
-            <div className="partner-directory__viewport">
+            <div className="partner-directory__viewport" ref={viewportRef}>
               <div className="partner-directory__track" id="partner-university-cards" ref={trackRef}>
                 {universities.map((university, index) => (
                   <button

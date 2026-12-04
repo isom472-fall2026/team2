@@ -2563,26 +2563,46 @@ WITH CHECK (
     AND (email_accepted IS NOT TRUE OR (university = 4 AND email ILIKE '%@ku.edu.kw'))
 );
 
--- Asked by the coordinator update policy below. Reading partneruniversity there directly would
--- run its policies, one of which reads coordinator again, and Postgres refuses every coordinator
--- update as infinite recursion.
-CREATE OR REPLACE FUNCTION public.is_retired_university(requested_university_id INT)
+-- Coordinator update validation in a SECURITY DEFINER function to avoid RLS recursion.
+-- The "Coordinators can read their own university" policy on partneruniversity reads
+-- coordinator, so a direct check of partneruniversity.deleted_at in the coordinator policy
+-- would cause infinite recursion. This function bypasses RLS and encapsulates all rules.
+CREATE OR REPLACE FUNCTION public.can_update_coordinator(
+    requested_coordinator_id INT,
+    requested_email_accepted BOOLEAN,
+    requested_university INT
+)
 RETURNS BOOLEAN
-LANGUAGE SQL
-STABLE
+LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
 AS $$
-    SELECT EXISTS (
-        SELECT 1
+DECLARE
+    university_deleted BOOLEAN;
+BEGIN
+    -- Only KU coordinators can update coordinator profiles
+    IF NOT public.is_ku_coordinator() THEN
+        RETURN FALSE;
+    END IF;
+
+    -- Cannot approve a coordinator for a retired university
+    IF requested_email_accepted IS TRUE THEN
+        SELECT deleted_at IS NOT NULL
+        INTO university_deleted
         FROM public.partneruniversity
-        WHERE university_id = requested_university_id
-          AND deleted_at IS NOT NULL
-    );
+        WHERE university_id = requested_university;
+
+        IF university_deleted THEN
+            RETURN FALSE;
+        END IF;
+    END IF;
+
+    RETURN TRUE;
+END;
 $$;
 
-REVOKE ALL ON FUNCTION public.is_retired_university(INT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.is_retired_university(INT) TO authenticated;
+REVOKE ALL ON FUNCTION public.can_update_coordinator(INT, BOOLEAN, INT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.can_update_coordinator(INT, BOOLEAN, INT) TO authenticated;
 
 CREATE POLICY "KU coordinators can update coordinator profiles"
 ON public.coordinator
@@ -2590,8 +2610,7 @@ FOR UPDATE
 TO authenticated
 USING ((SELECT public.is_ku_coordinator()))
 WITH CHECK (
-    (SELECT public.is_ku_coordinator())
-    AND NOT (email_accepted IS TRUE AND public.is_retired_university(university))
+    public.can_update_coordinator(coordinator_id, email_accepted, university)
 );
 
 CREATE POLICY "Users and KU coordinators can delete coordinator profiles"

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Link, Navigate, useLocation } from 'react-router-dom'
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import DateField from './DateField'
 import ConfirmDialog from './ConfirmDialog'
 import { ApplicationTableSkeleton, CardListSkeleton, EmptyList, TableSkeleton } from './ListFeedback'
@@ -28,6 +28,7 @@ const ManagePartnerUniversities = lazy(() => import('./ManagePartnerUniversities
 const SubjectImport = lazy(() => import('./SubjectImport'))
 const StudentAccount = lazy(() => import('./StudentAccount'))
 const IncomingSubjectPreferences = lazy(() => import('./IncomingSubjectPreferences'))
+const StudentCourseEquivalencies = lazy(() => import('./OutboundCourseEquivalencies').then((module) => ({ default: module.StudentCourseEquivalencies })))
 const PreArrivalGuide = lazy(() => import('./PreArrivalGuide'))
 const EmergencyContact = lazy(() => import('./EmergencyContact'))
 const EmergencyContactLookup = lazy(() => import('./EmergencyContact').then((module) => ({ default: module.EmergencyContactLookup })))
@@ -1537,6 +1538,7 @@ const studentPortalViews = [
   { id: 'support', label: 'Contact the office', role: 'incoming' },
   { id: 'emergency-contact', label: 'Emergency contact', role: 'incoming' },
   { id: 'inbound-feedback', label: 'Rate your KU exchange', role: 'incoming' },
+  { id: 'course-equivalencies', label: 'Course equivalencies', role: 'ku' },
   { id: 'host-feedback', label: 'Rate your host university', role: 'ku' },
   { id: 'ratings', label: 'Ratings', role: 'ku' },
   { id: 'account', label: 'My account' },
@@ -1546,6 +1548,7 @@ function StudentPortal({ user, profile, onSignOut, onDeleted }) {
   // A course's subject page links back here, to the schedule it was opened from.
   const returnView = useLocation().state?.view
   const [activeView, setActiveView] = useState(returnView === 'schedule' ? 'schedule' : 'home')
+  const [search, setSearch] = useSearchParams()
   // Only a saved KU or incoming student profile has an inbox and details to edit.
   const isStudent = profile?.role === 'incoming' || profile?.role === 'ku'
   const name = profile?.name || user.user_metadata?.name || user.email
@@ -1557,7 +1560,20 @@ function StudentPortal({ user, profile, onSignOut, onDeleted }) {
   const views = isStudent
     ? studentPortalViews.filter((view) => !view.role || view.role === profile.role)
     : studentPortalViews.filter((view) => view.id === 'home')
-  const shownView = views.some((view) => view.id === activeView) ? activeView : 'home'
+  const requestedView = search.get('view') === 'course-equivalencies' ? 'course-equivalencies' : activeView
+  const shownView = views.some((view) => view.id === requestedView) ? requestedView : 'home'
+  const openView = (view) => {
+    setActiveView(view === 'course-equivalencies' ? 'home' : view)
+    if (view === 'course-equivalencies' || search.get('view') === 'course-equivalencies') {
+      const params = new URLSearchParams(search)
+      if (view === 'course-equivalencies') params.set('view', view)
+      else {
+        params.delete('view')
+        params.delete('equivalenciesFor')
+      }
+      setSearch(params, { replace: true })
+    }
+  }
   const navItems = [
     ...views.map((view) => ({ view: view.id, label: view.label })),
     ...(application ? [application] : []),
@@ -1571,7 +1587,7 @@ function StudentPortal({ user, profile, onSignOut, onDeleted }) {
           {profile?.role === 'ku' ? 'KU student portal' : profile?.role === 'incoming' ? 'Incoming student portal' : 'Student portal'}
         </h1>
         <p className="portal-sidebar__user">{name}</p>
-        <SidebarNav groups={[{ items: navItems }]} activeView={shownView} onOpenView={setActiveView} />
+        <SidebarNav groups={[{ items: navItems }]} activeView={shownView} onOpenView={openView} />
         <div className="portal-sidebar__footer">
           <button className="btn btn--secondary" type="button" onClick={onSignOut}>Log out</button>
         </div>
@@ -1604,6 +1620,9 @@ function StudentPortal({ user, profile, onSignOut, onDeleted }) {
         {shownView === 'support' && <Suspense fallback={null}><SupportRequests profile={profile} /></Suspense>}
         {shownView === 'emergency-contact' && <Suspense fallback={null}><EmergencyContact key={profile.student_id} studentId={profile.student_id} /></Suspense>}
         {shownView === 'subject-preferences' && <Suspense fallback={null}><IncomingSubjectPreferences key={profile.student_id} profile={profile} /></Suspense>}
+        {shownView === 'course-equivalencies' && <Suspense fallback={<p role="status">Loading course equivalencies…</p>}>
+          <StudentCourseEquivalencies key={profile.student_id} studentId={profile.student_id} />
+        </Suspense>}
         {shownView === 'inbound-feedback' && <Suspense fallback={null}><InboundExchangeFeedback key={profile.student_id} studentId={profile.student_id} /></Suspense>}
         {shownView === 'host-feedback' && <Suspense fallback={null}><HostUniversityFeedback key={profile.student_id} studentId={profile.student_id} /></Suspense>}
         {shownView === 'ratings' && <Suspense fallback={null}><HostUniversityRatings /></Suspense>}

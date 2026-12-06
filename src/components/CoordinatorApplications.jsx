@@ -11,6 +11,7 @@ import AcceptanceLetters from './AcceptanceLetters'
 import InboundScheduleEditor from './InboundSchedule'
 import InboundGradesEditor from './InboundGrades'
 import OutboundCourseChoices from './OutboundCourseChoices'
+import OutboundCourseEquivalencies from './OutboundCourseEquivalencies'
 import { ApplicationTableHeader, ApplicationTableSkeleton, EmptyList } from './ListFeedback'
 import { loadFilePreviews } from '../filePreviews'
 import './CoordinatorApplications.css'
@@ -308,6 +309,10 @@ const inboundTabs = [
   { id: 'letters', label: 'Acceptance letter' },
   { id: 'schedule', label: 'Class schedule' },
   { id: 'grades', label: 'Grades' },
+]
+const outboundTabs = [
+  { id: 'details', label: 'Application details' },
+  { id: 'equivalencies', label: 'Course equivalencies' },
 ]
 
 // The portal sidebar views each application type opens in.
@@ -1313,7 +1318,7 @@ export function ManageApplication({ type }) {
   const [updatesRefresh, setUpdatesRefresh] = useState(0)
   const [decision, setDecision] = useState({ loading: false, error: '', message: '' })
   const [exportError, setExportError] = useState('')
-  const [inboundTab, setInboundTab] = useState('details')
+  const [reviewTab, setReviewTab] = useState('details')
 
   useEffect(() => {
     let isCurrent = true
@@ -1478,8 +1483,9 @@ export function ManageApplication({ type }) {
     )
     : []
   const hasAttachments = attachmentPaths.some(Boolean)
-  // Outgoing applications keep every section on one page; incoming ones are split into tabs.
-  const showTab = (tab) => type !== 'inbound' || inboundTab === tab
+  const reviewTabs = type === 'inbound' ? inboundTabs : outboundTabs
+  const activeTab = reviewTabs.some(({ id }) => id === reviewTab) ? reviewTab : 'details'
+  const showTab = (tab) => type !== 'inbound' || activeTab === tab
 
   return (
     <section className="portal-page coordinator-review" aria-labelledby="review-heading">
@@ -1521,25 +1527,23 @@ export function ManageApplication({ type }) {
               <div className="coordinator-review__main">
                 {/* Inside the main column so that, when Key metrics stack first on narrow
                     screens, the tabs still sit directly above the section they switch. */}
-                {type === 'inbound' && (
-                <div className="coordinator-review__tabs" role="tablist" aria-label="Incoming application sections">
-                  {inboundTabs.map(({ id, label }) => (
+                <div className="coordinator-review__tabs" role="tablist" aria-label={`${applicationTypeLabel[type]} application sections`}>
+                  {reviewTabs.map(({ id, label }) => (
                     <button
                       key={id}
                       id={`review-tab-${id}`}
-                      className={`coordinator-review__tab${inboundTab === id ? ' coordinator-review__tab--active' : ''}`}
+                      className={`coordinator-review__tab${activeTab === id ? ' coordinator-review__tab--active' : ''}`}
                       type="button"
                       role="tab"
-                      aria-selected={inboundTab === id}
-                      aria-controls="review-tab-panel"
-                      onClick={() => setInboundTab(id)}
+                      aria-selected={activeTab === id}
+                      aria-controls={id === 'equivalencies' ? 'review-equivalencies-panel' : 'review-tab-panel'}
+                      onClick={() => setReviewTab(id)}
                     >
                       {label}
                     </button>
                   ))}
                 </div>
-                )}
-                <div {...(type === 'inbound' ? { id: 'review-tab-panel', role: 'tabpanel', 'aria-labelledby': `review-tab-${inboundTab}` } : {})}>
+                <div id="review-tab-panel" role="tabpanel" hidden={activeTab === 'equivalencies'} aria-labelledby={`review-tab-${type === 'outbound' ? 'details' : activeTab}`}>
                 {showTab('status') && canDecide && isEditing && (
                   <section className="coordinator-review__panel">
                     <Suspense fallback={<p role="status">Loading the edit form...</p>}>
@@ -1693,6 +1697,15 @@ export function ManageApplication({ type }) {
                   </section>
                 )}
                 </div>
+                {type === 'outbound' && (
+                  <div id="review-equivalencies-panel" role="tabpanel" aria-labelledby="review-tab-equivalencies" hidden={activeTab !== 'equivalencies'}>
+                    {activeTab === 'equivalencies' && <OutboundCourseEquivalencies
+                      key={application.original_application_id ?? application.application_id}
+                      applicationId={application.original_application_id ?? application.application_id}
+                      readOnly
+                    />}
+                  </div>
+                )}
               </div>
               <ApplicationMetrics application={application} type={type} />
             </div>

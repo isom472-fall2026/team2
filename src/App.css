@@ -2508,6 +2508,15 @@ svg { display: block; flex-shrink: 0; }
   font-weight: 600;
 }
 
+.partner-directory__location {
+  display: block;
+  margin-top: 4px;
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
 .partner-directory__status {
   padding: 0 2rem;
   color: var(--text-muted);

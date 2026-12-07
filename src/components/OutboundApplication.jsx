@@ -1031,9 +1031,8 @@ function OutboundApplication() {
         return
       }
 
-      // The shared lists do not depend on who the student is, so they load while the profile
-      // is looked up, and usually come from the cache another page already filled.
-      const listsLoading = Promise.all([getCycles(), getPartnerUniversities(), getCountries()])
+      // A coordinator can change a draft deadline while a student is signed in.
+      const listsLoading = Promise.all([getCycles({ refresh: true }), getPartnerUniversities(), getCountries()])
       const { data: studentRecord, error: studentError } = await supabase
         .from('kustudentauth')
         .select('student_id, student_email, name')
@@ -1645,9 +1644,12 @@ function OutboundApplication() {
                   {application.application_status}
                 </span>
                 {application.application_status === 'Draft' && (
-                  <button className="btn btn--secondary" type="button" onClick={() => openApplication(application.application_id)}>
-                    Continue draft
-                  </button>
+                  <div className="outbound-application-list__draft">
+                    <button className="btn btn--secondary" type="button" onClick={() => openApplication(application.application_id)}>
+                      Continue draft
+                    </button>
+                    <span>{cycle?.application_c ? `Submission deadline: ${formatDateTime(cycle.application_c)} (Kuwait time)` : 'Submission deadline unavailable'}</span>
+                  </div>
                 )}
                 {application.application_status !== 'Draft' && (
                   <button

@@ -17,9 +17,9 @@ const readers = {
 
 const cache = new Map()
 
-function read(name) {
+function read(name, refresh = false) {
   const cached = cache.get(name)
-  if (cached && Date.now() - cached.readAt < maxAgeMs) return cached.result
+  if (!refresh && cached && Date.now() - cached.readAt < maxAgeMs) return cached.result
   const result = readers[name]()
     .then(({ data, error }) => ({ data: data || [], error }), (error) => ({ data: [], error }))
     .then((outcome) => {
@@ -32,7 +32,7 @@ function read(name) {
 }
 
 export const getCountries = () => read('countries')
-export const getCycles = () => read('cycles')
+export const getCycles = ({ refresh = false } = {}) => read('cycles', refresh)
 export const getPartnerUniversities = () => read('partnerUniversities')
 
 export const forgetCycles = () => cache.delete('cycles')

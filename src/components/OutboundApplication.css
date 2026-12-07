@@ -165,6 +165,12 @@
   border-color: color-mix(in srgb, var(--success-solid) 48%, transparent);
 }
 
+.outbound-application-list__draft {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+}
+
 .outbound-progress {
   grid-column: 1;
   grid-row: 1;
@@ -532,6 +538,10 @@
   .outbound-application-list__item .btn {
     grid-column: 1 / -1;
     justify-self: start;
+  }
+
+  .outbound-application-list__draft {
+    grid-column: 1 / -1;
   }
 }
 

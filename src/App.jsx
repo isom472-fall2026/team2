@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState, useEffect, useCallback } from 'react'
-import { Link, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
+import { Link, Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import AscendHome from './components/AscendHome'
 import SiteLoader from './components/SiteLoader'
 import SiteNavbar from './components/SiteNavbar'
@@ -103,12 +103,13 @@ function StatusLoader({ theme, error, onRetry }) {
 }
 
 function ManageApplicationRoute({ type }) {
+  const { applicationId } = useParams()
   const userEmail = useAppStore((state) => state.session?.user.email)
   const profile = useAppStore((state) => state.profile)
 
   if (!profile) return <section className="portal-page"><div className="portal-card"><p role="status">Loading coordinator account...</p></div></section>
   if (profile.role !== 'coordinator' || !isKuCoordinatorProfile(profile, userEmail)) return <Navigate to="/portal" replace />
-  return <ManageApplication key={type} type={type} />
+  return <ManageApplication key={`${type}-${applicationId}`} type={type} />
 }
 
 function Footer() {
@@ -157,6 +158,7 @@ function App() {
   const [isUpdatingMaintenance, setIsUpdatingMaintenance] = useState(false)
   const [profileError, setProfileError] = useState('')
   const [profileRetry, setProfileRetry] = useState(0)
+  const [sessionReady, setSessionReady] = useState(false)
 
   const refreshMaintenanceStatus = useCallback(async () => {
     setMaintenanceStatusError('')
@@ -212,6 +214,7 @@ function App() {
       useAppStore.setState(previousUserId !== userId || !nextSession
         ? { session: nextSession, profile: null }
         : { session: nextSession })
+      setSessionReady(true)
       setProfileError('')
       if (!nextSession) return
       const userType = nextSession.user.user_metadata?.user_type || nextSession.user.user_metadata?.student_type
@@ -314,7 +317,10 @@ function App() {
       : <MaintenanceScreen theme={theme} isKuCoordinator={false} />
   }
 
-  let protectedRoute = <Navigate to="/auth/signin" replace />
+  // Wait for the initial session so refreshing a portal tab keeps its URL.
+  let protectedRoute = sessionReady ? <Navigate to="/auth/signin" replace /> : (
+    <section className="portal-page"><p role="status">Restoring your session…</p></section>
+  )
   if (session) {
     protectedRoute = profile ? <Outlet /> : (
       <section className="portal-page">

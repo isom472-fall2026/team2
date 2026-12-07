@@ -22,6 +22,11 @@ export function toDate(value) {
   return new Date(text.includes('T') && !hasOffset ? `${text}Z` : text)
 }
 
+export function isApplicationCycleOpen(cycle) {
+  const now = Date.now()
+  return toDate(cycle.application_o).getTime() <= now && now <= toDate(cycle.application_c).getTime()
+}
+
 function calendarDate(text) {
   const [, year, month, day] = text.match(dateOnly)
   return Date.UTC(Number(year), Number(month) - 1, Number(day))

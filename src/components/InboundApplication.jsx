@@ -15,7 +15,7 @@ import { englishEvidenceTypes, englishEvidenceError, incomingDocumentError, inbo
 import { preferredNominationId } from '../incomingNominations'
 import WizardProgress from './WizardProgress'
 import './OutboundApplication.css'
-import { formatDateTime } from '../dates'
+import { formatDateTime, isApplicationCycleOpen as isCycleOpen } from '../dates'
 
 const DATE_TYPES = ['date', 'month', 'datetime-local']
 
@@ -130,13 +130,6 @@ function generateApplicationId() {
   const randomValues = new Uint32Array(1)
   crypto.getRandomValues(randomValues)
   return 100_000_000 + (randomValues[0] % 2_000_000_000)
-}
-
-function isCycleOpen(cycle) {
-  const opensAt = Date.parse(cycle.application_o)
-  const closesAt = Date.parse(cycle.application_c)
-  const now = Date.now()
-  return Number.isFinite(opensAt) && Number.isFinite(closesAt) && opensAt <= now && now <= closesAt
 }
 
 function isNominationCycleAvailable(cycle) {

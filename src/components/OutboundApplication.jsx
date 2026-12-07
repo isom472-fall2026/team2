@@ -12,7 +12,7 @@ import ReplacementFileField from './ReplacementFileField'
 import WizardProgress from './WizardProgress'
 import OutboundCourseChoices from './OutboundCourseChoices'
 import './OutboundApplication.css'
-import { formatDate, formatDateTime, formatMonth } from '../dates'
+import { formatDate, formatDateTime, formatMonth, isApplicationCycleOpen as isCycleOpen } from '../dates'
 
 const DATE_TYPES = ['date', 'month', 'datetime-local']
 
@@ -112,13 +112,6 @@ function formFromApplication(application) {
     nationality: application.nationality ?? '',
     passport_issuing_country: application.passport_issuing_country ?? '',
   }
-}
-
-function isCycleOpen(cycle) {
-  const opensAt = Date.parse(cycle.application_o)
-  const closesAt = Date.parse(cycle.application_c)
-  const now = Date.now()
-  return Number.isFinite(opensAt) && Number.isFinite(closesAt) && opensAt <= now && now <= closesAt
 }
 
 function getPersonalFieldError(field, form) {

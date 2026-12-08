@@ -27,6 +27,7 @@ const AddPartnerUniversity = lazy(() => import('./AddPartnerUniversity'))
 const ManagePartnerUniversities = lazy(() => import('./ManagePartnerUniversities'))
 const SubjectImport = lazy(() => import('./SubjectImport'))
 const StudentAccount = lazy(() => import('./StudentAccount'))
+const ApplicationGuide = lazy(() => import('./ApplicationGuide'))
 const IncomingSubjectPreferences = lazy(() => import('./IncomingSubjectPreferences'))
 const StudentCourseEquivalencies = lazy(() => import('./OutboundCourseEquivalencies').then((module) => ({ default: module.StudentCourseEquivalencies })))
 const PreArrivalGuide = lazy(() => import('./PreArrivalGuide'))
@@ -1531,6 +1532,7 @@ export default function ProtectedPortal({ onSignOut, onDeleted, onRetryMaintenan
 
 const studentPortalViews = [
   { id: 'home', label: 'Home' },
+  { id: 'application-guide', label: 'Before you apply' },
   { id: 'inbox', label: 'Inbox' },
   { id: 'schedule', label: 'My schedule', role: 'incoming' },
   { id: 'grades', label: 'Grades', role: 'incoming' },
@@ -1614,6 +1616,11 @@ function StudentPortal({ user, profile, onSignOut, onDeleted }) {
             <h2>Inbox</h2>
             <Suspense fallback={null}><StudentInbox role={profile.role} /></Suspense>
           </>
+        )}
+        {shownView === 'application-guide' && (
+          <Suspense fallback={<p role="status">Loading the application guide…</p>}>
+            <ApplicationGuide role={profile.role} applicationPath={application.to} />
+          </Suspense>
         )}
         {shownView === 'schedule' && <Suspense fallback={null}><MySchedule key={profile.student_id} studentId={profile.student_id} onContactOffice={() => setActiveView('support')} /></Suspense>}
         {shownView === 'grades' && <Suspense fallback={null}><MyGrades key={profile.student_id} studentId={profile.student_id} onContactOffice={() => setActiveView('support')} /></Suspense>}

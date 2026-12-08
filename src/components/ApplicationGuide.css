@@ -1,0 +1,81 @@
+.application-guide {
+  display: grid;
+  gap: 24px;
+  max-width: 54rem;
+  color: var(--text);
+  line-height: 1.55;
+}
+
+.application-guide p {
+  margin: 0;
+}
+
+.application-guide h3 {
+  margin: 0 0 10px;
+  color: var(--text-strong);
+  font-size: 1.08rem;
+}
+
+.application-guide strong {
+  color: var(--text-strong);
+}
+
+.application-guide__window {
+  padding: 16px 18px;
+  border: 1px solid var(--border-bright);
+  border-radius: var(--radius-md);
+  background: var(--bg-card-alt);
+}
+
+.application-guide__window .btn {
+  margin-top: 12px;
+}
+
+.application-guide__window .btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.application-guide__cycles > li + li {
+  margin-top: 12px;
+}
+
+.application-guide__cycles dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin: 4px 0 10px;
+}
+
+.application-guide__cycles dt {
+  font-size: 0.85rem;
+}
+
+.application-guide__cycles dd {
+  margin: 0;
+  color: var(--text-strong);
+}
+
+.application-guide__checklists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 18px 24px;
+}
+
+.application-guide__checklists ul,
+.application-guide__walkthrough ol {
+  padding-inline-start: 1.3rem;
+}
+
+.application-guide__checklists ul {
+  list-style: disc;
+  margin-bottom: 8px;
+}
+
+.application-guide__checklists li + li {
+  margin-top: 4px;
+}
+
+.application-guide__walkthrough li + li {
+  margin-top: 10px;
+}

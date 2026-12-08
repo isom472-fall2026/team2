@@ -8,11 +8,10 @@ function compact(text) {
   return text.toLowerCase().replace(/\s+/g, '')
 }
 
-// Shared by the incoming student catalog and the KU coordinator's CBA subjects tab (issue #98).
-// It owns the search and department filter and hands the matching subjects to `children`.
-function SubjectFilters({ subjects, children }) {
+function SubjectFilters({ subjects, showSyllabusFilter = false, children }) {
   const [search, setSearch] = useState('')
   const [department, setDepartment] = useState(ALL_DEPARTMENTS)
+  const [availableOnly, setAvailableOnly] = useState(false)
   const searchId = useId()
   const departmentId = useId()
 
@@ -28,17 +27,20 @@ function SubjectFilters({ subjects, children }) {
   )
 
   const needle = compact(search)
+  const filterBySyllabus = showSyllabusFilter && availableOnly
   const matches = useMemo(() => searchable
     .filter(({ subject, code, name }) => (
       (department === ALL_DEPARTMENTS || subject.course_department === department)
       && (!needle || code.includes(needle) || name.includes(needle))
+      && (!filterBySyllabus || Boolean(subject.course_syllabus))
     ))
-    .map(({ subject }) => subject), [searchable, department, needle])
-  const hasFilters = needle !== '' || department !== ALL_DEPARTMENTS
+    .map(({ subject }) => subject), [searchable, department, needle, filterBySyllabus])
+  const hasFilters = needle !== '' || department !== ALL_DEPARTMENTS || filterBySyllabus
 
   const clearFilters = () => {
     setSearch('')
     setDepartment(ALL_DEPARTMENTS)
+    setAvailableOnly(false)
   }
 
   return (
@@ -61,6 +63,16 @@ function SubjectFilters({ subjects, children }) {
             {departments.map((name) => <option key={name} value={name}>{name}</option>)}
           </select>
         </div>
+        {showSyllabusFilter && (
+          <label className="subject-filters__syllabus">
+            <input
+              type="checkbox"
+              checked={availableOnly}
+              onChange={(event) => setAvailableOnly(event.target.checked)}
+            />
+            Available syllabus
+          </label>
+        )}
         <button className="btn btn--secondary subject-filters__clear" type="button" onClick={clearFilters} disabled={!hasFilters}>
           Clear filters
         </button>

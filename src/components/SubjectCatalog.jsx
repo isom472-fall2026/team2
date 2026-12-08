@@ -5,6 +5,7 @@ import { getDatabaseErrorMessage } from '../databaseErrors'
 import { useAppStore } from '../stores/appStore'
 import { supabase } from '../supabase'
 import SubjectFilters from './SubjectFilters'
+import SyllabusAvailability from './SyllabusAvailability'
 import './SubjectCatalog.css'
 
 const SYLLABUS_BUCKET = 'syllabi'
@@ -26,7 +27,7 @@ function SubjectCatalog() {
     let isCurrent = true
     supabase
       .from('subjects')
-      .select('course_code, course_display_code, course_name, course_department')
+      .select('course_code, course_display_code, course_name, course_department, course_syllabus')
       .order('course_department')
       .order('course_display_code')
       .then(({ data, error: loadError }) => {
@@ -50,7 +51,7 @@ function SubjectCatalog() {
       {isLoading && <p role="status">Loading subjects...</p>}
       {!isLoading && !error && subjects.length === 0 && <p>No subjects have been published yet.</p>}
       {subjects.length > 0 && (
-        <SubjectFilters subjects={subjects}>
+        <SubjectFilters subjects={subjects} showSyllabusFilter>
           {(matches) => (
             <div className="subject-catalog__table-wrap">
               <table className="subject-catalog__table">
@@ -74,6 +75,7 @@ function SubjectCatalog() {
                         <Link className="subject-catalog__link" to={`/portal/subjects/${subject.course_code}`}>
                           {subject.course_name}
                         </Link>
+                        <SyllabusAvailability syllabus={subject.course_syllabus} />
                       </td>
                       <td>{subject.course_department}</td>
                       <td>{COURSE_CREDITS}</td>

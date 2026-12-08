@@ -48,6 +48,29 @@
   min-height: 44px;
 }
 
+.subject-filters__syllabus {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  color: var(--text-strong);
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.subject-filters__syllabus input {
+  inline-size: 1.1rem;
+  block-size: 1.1rem;
+  margin: 0;
+  accent-color: var(--success-solid);
+}
+
+.subject-filters__syllabus input:focus-visible {
+  outline: 2px solid var(--neon);
+  outline-offset: 3px;
+}
+
 /* The app's buttons have no disabled look; this one is disabled while no filter is set. */
 .subject-filters__clear:disabled {
   opacity: 0.45;

@@ -5,6 +5,7 @@ import { COURSE_CREDITS } from '../courseCredits'
 import { getDatabaseErrorMessage } from '../databaseErrors'
 import { formatDateTime } from '../dates'
 import SubjectFilters from './SubjectFilters'
+import SyllabusAvailability from './SyllabusAvailability'
 import './SubjectCatalog.css'
 import './IncomingSubjectPreferences.css'
 
@@ -30,7 +31,7 @@ export default function IncomingSubjectPreferences({ profile }) {
       try {
         const [catalog, preferences, access] = await Promise.all([
           supabase.from('subjects')
-            .select('course_code, course_display_code, course_name, course_department')
+            .select('course_code, course_display_code, course_name, course_department, course_syllabus')
             .order('course_department').order('course_display_code'),
           supabase.from('incomingstudentauth').select(preferenceFields)
             .eq('student_id', profile.student_id).single(),
@@ -139,7 +140,7 @@ export default function IncomingSubjectPreferences({ profile }) {
           <section className="subject-preferences__catalog" aria-labelledby="preference-catalog-heading">
             <h3 id="preference-catalog-heading">CBA subject catalog</h3>
             {subjects.length === 0 ? <p>No CBA subjects have been published yet.</p> : (
-              <SubjectFilters subjects={subjects}>
+              <SubjectFilters subjects={subjects} showSyllabusFilter>
                 {(matches) => (
                   <div className="subject-catalog__table-wrap">
                     <table className="subject-catalog__table">
@@ -149,7 +150,10 @@ export default function IncomingSubjectPreferences({ profile }) {
                           <tr key={subject.course_code}>
                             <td><input type="checkbox" aria-label={`Select ${subject.course_display_code} ${subject.course_name}`} checked={selectedCodes.includes(subject.course_code)} disabled={saving} onChange={() => changeSelection(subject.course_code)} /></td>
                             <td>{subject.course_display_code}</td>
-                            <td><Link className="subject-catalog__link" to={`/portal/subjects/${subject.course_code}`} target="_blank" rel="noopener noreferrer" title="View subject details (opens in a new tab)">{subject.course_name}</Link></td>
+                            <td>
+                              <Link className="subject-catalog__link" to={`/portal/subjects/${subject.course_code}`} target="_blank" rel="noopener noreferrer" title="View subject details (opens in a new tab)">{subject.course_name}</Link>
+                              <SyllabusAvailability syllabus={subject.course_syllabus} />
+                            </td>
                             <td>{subject.course_department}</td>
                             <td>{COURSE_CREDITS}</td>
                           </tr>

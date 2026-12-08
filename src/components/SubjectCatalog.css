@@ -39,6 +39,21 @@
   color: var(--text-strong);
 }
 
+.subject-catalog__syllabus {
+  display: table;
+  margin-top: 4px;
+  color: var(--text);
+  font-size: 0.78rem;
+}
+
+.subject-catalog__syllabus--available {
+  padding: 1px 7px;
+  border-radius: var(--radius-sm);
+  color: var(--success);
+  background: var(--success-tint);
+  font-weight: 600;
+}
+
 .subject-catalog__detail {
   display: grid;
   gap: 12px;

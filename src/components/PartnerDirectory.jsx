@@ -14,6 +14,7 @@ import {
 const PartnerUniversityMap = lazy(() => import('./PartnerUniversityMap'))
 const carouselPixelsPerSecond = 48
 const carouselArrowDuration = 320
+const universityFields = 'university_id, name, logo_url, details, country(name, city)'
 
 function readCarouselGeometry(track, repeat) {
   const start = track.getBoundingClientRect().left
@@ -31,6 +32,11 @@ function wrapPosition(position, loopWidth) {
   return ((position % loopWidth) + loopWidth) % loopWidth
 }
 
+function UniversityLocation({ country }) {
+  const location = [country?.city?.trim(), country?.name?.trim()].filter(Boolean).join(', ')
+  return <span className="partner-directory__location">{location || 'Location unavailable'}</span>
+}
+
 function UniversityCardContents({ university }) {
   return (
     <>
@@ -41,7 +47,10 @@ function UniversityCardContents({ university }) {
           <span aria-hidden="true">{university.name.charAt(0)}</span>
         )}
       </span>
-      <span className="partner-directory__university-name">{university.name}</span>
+      <span className="partner-directory__university-name">
+        {university.name}
+        <UniversityLocation country={university.country} />
+      </span>
     </>
   )
 }
@@ -76,21 +85,21 @@ export default function PartnerUniversitiesRoute() {
     const loadUniversities = async () => {
       let result = await supabase
         .from('partneruniversity')
-        .select('university_id, name, logo_url, details, latitude, longitude, airport_name, airport_code, airport_latitude, airport_longitude')
+        .select(`${universityFields}, latitude, longitude, airport_name, airport_code, airport_latitude, airport_longitude`)
         .eq('available', true)
         .order('name')
       // Until the #114 migration has run, the airport columns do not exist yet.
       if (result.error?.message.includes('airport')) {
         result = await supabase
           .from('partneruniversity')
-          .select('university_id, name, logo_url, details, latitude, longitude')
+          .select(`${universityFields}, latitude, longitude`)
           .eq('available', true)
           .order('name')
       }
       if (result.error?.message.includes('latitude') || result.error?.message.includes('longitude')) {
         result = await supabase
           .from('partneruniversity')
-          .select('university_id, name, logo_url, details')
+          .select(universityFields)
           .eq('available', true)
           .order('name')
       }
@@ -417,7 +426,10 @@ export default function PartnerUniversitiesRoute() {
                     onClick={(event) => openDetails(university.university_id, event.currentTarget)}
                   >
                     <span className="partner-directory__list-flag" aria-hidden="true">{partnerUniversityFlags[university.name] || '🌐'}</span>
-                    {university.name}
+                    <span>
+                      {university.name}
+                      <UniversityLocation country={university.country} />
+                    </span>
                   </button>
                 ))}
               </div>

@@ -22,6 +22,29 @@ export async function removeUploadedFiles(bucket, paths) {
   await supabase.storage.from(bucket).remove(paths)
 }
 
+export async function removeDraftFile({ table, bucket, applicationId, studentId, field, path }) {
+  const { data, error } = await supabase.from(table)
+    .update({ [field]: null })
+    .eq('application_id', applicationId)
+    .eq('student_id', studentId)
+    .eq('application_status', 'Draft')
+    .eq(field, path)
+    .select('application_id')
+    .maybeSingle()
+
+  if (error) throw error
+  if (!data) throw new Error('The draft or attachment changed. Reopen the draft and try again.')
+
+  // A legacy attachment may point to another application's file.
+  if (!path.startsWith(`${studentId}/${applicationId}/`)) return null
+  try {
+    const { error: cleanupError } = await supabase.storage.from(bucket).remove([path])
+    return cleanupError
+  } catch (cleanupError) {
+    return cleanupError
+  }
+}
+
 // Files go into the folder of the version being edited, which is the only place the storage
 // policies and modify_*_application() accept them from.
 // The files upload side by side rather than one after another. If any fails, the ones that

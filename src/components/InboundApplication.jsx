@@ -6,9 +6,10 @@ import { phoneCountryCodes } from '../phoneCountryCodes'
 import { getDatabaseErrorMessage } from '../databaseErrors'
 import { useAppStore } from '../stores/appStore'
 import DateField from './DateField'
-import { removeUploadedFiles, uploadReplacementFiles } from '../applicationFiles'
+import { removeDraftFile, removeUploadedFiles, uploadReplacementFiles } from '../applicationFiles'
 import { loadFilePreviews } from '../filePreviews'
 import ReplacementFileField from './ReplacementFileField'
+import DraftFileField from './DraftFileField'
 import CriminalRecordUpload from './CriminalRecordUpload'
 import { StudentAcceptanceLetters } from './AcceptanceLetters'
 import { englishEvidenceTypes, englishEvidenceError, incomingDocumentError, inboundApprovalLabel, hasConditionalApproval } from '../inboundApproval'
@@ -238,20 +239,6 @@ function SelectField({ label, name, value, onChange, children, required = false 
       <select name={name} value={value} onChange={onChange} required={required}>
         {children}
       </select>
-    </label>
-  )
-}
-
-function FileField({ label, name, value, onUpload, uploading, required = false, accept = '.pdf,.jpg,.jpeg,.png' }) {
-  const fileName = String(value || '').split('/').pop()
-  return (
-    <label className="outbound-form__field">
-      <span>{label}{required && <span className="outbound-form__required" aria-hidden="true"> *</span>}</span>
-      <input type="file" accept={accept} onChange={(event) => onUpload(name, event)} />
-      {uploading[name] && <span role="status">Uploading…</span>}
-      {fileName && !uploading[name] && (
-        <p className="outbound-form__upload-success" role="status">{fileName} uploaded successfully.</p>
-      )}
     </label>
   )
 }
@@ -674,6 +661,7 @@ function InboundApplication() {
   const routeNominationId = wizardSegments[0] === 'new' ? wizardSegments[1] : null
   const submittedRouteId = wizardSegments.length === 2 && wizardSegments[1] === 'submitted' ? wizardSegments[0] : null
   const activeStep = routeStep
+  const isChangingFiles = Object.values(uploading).some(Boolean)
   const canSubmit = acceptedTerms.every(Boolean)
   const openCycles = useMemo(() => cycles.filter(isCycleOpen), [cycles])
   const suggestedNominationId = useMemo(() => preferredNominationId(
@@ -1048,6 +1036,10 @@ function InboundApplication() {
       }
       let savedApplicationId = applicationId
       if (applicationId) {
+        // File actions save their own columns. Autosave can hold an older snapshot.
+        for (const field of ['profile_photo', 'passport_copy', 'transcript', 'cv', 'english_evidence', 'criminal_record_certificate']) {
+          delete payload[field]
+        }
         const { data, error: updateError } = await supabase
           .from('inboundapplication')
           .update(payload)
@@ -1125,7 +1117,7 @@ function InboundApplication() {
   }, [applicationId, form, nomination, student, validateStep])
 
   useEffect(() => {
-    if (!student || !nomination || routeStep < 0 || loading || saving || !hasUserEdited) return undefined
+    if (!student || !nomination || routeStep < 0 || loading || saving || isChangingFiles || !hasUserEdited) return undefined
     const formSignature = JSON.stringify(form)
     if (formSignature === lastSavedFormRef.current) return undefined
 
@@ -1140,7 +1132,7 @@ function InboundApplication() {
     }, 700)
 
     return () => window.clearTimeout(autosaveTimerRef.current)
-  }, [applicationId, form, hasUserEdited, loading, navigate, nomination, routeStep, saveApplication, saving, student])
+  }, [applicationId, form, hasUserEdited, isChangingFiles, loading, navigate, nomination, routeStep, saveApplication, saving, student])
 
   const beginWithNomination = async (event) => {
     event.preventDefault()
@@ -1197,6 +1189,7 @@ function InboundApplication() {
 
   const handleNext = async (event) => {
     event.preventDefault()
+    if (saving || isChangingFiles) return
     window.clearTimeout(autosaveTimerRef.current)
     const validationError = validateStep(activeStep)
     if (validationError) {
@@ -1212,7 +1205,7 @@ function InboundApplication() {
 
   const handleSubmit = async (event) => {
     event.preventDefault()
-    if (!canSubmit) return
+    if (!canSubmit || saving || isChangingFiles) return
     window.clearTimeout(autosaveTimerRef.current)
     const savedId = await saveApplication(true)
     if (savedId) navigate(`/portal/inbound-application/${savedId}/submitted`)
@@ -1228,9 +1221,26 @@ function InboundApplication() {
     else navigate(`/portal/inbound-application/${routeApplicationId || `new/${routeNominationId}`}/${steps[pageIndex - 1].path}`)
   }
 
+  const removeFile = async (field, path) => {
+    if (!applicationId || !path || saving || isChangingFiles) return
+    setUploading((current) => ({ ...current, [field]: true }))
+    setError('')
+    try {
+      const cleanupError = await removeDraftFile({
+        table: 'inboundapplication', bucket: storageBucket, applicationId, studentId: student.student_id, field, path,
+      })
+      setForm((current) => ({ ...current, [field]: '' }))
+      if (cleanupError) setError(`The file was detached from your draft, but storage cleanup failed: ${getDatabaseErrorMessage(cleanupError)}`)
+    } catch (removeError) {
+      setError(`Could not remove the file: ${getDatabaseErrorMessage(removeError)}`)
+    } finally {
+      setUploading((current) => ({ ...current, [field]: false }))
+    }
+  }
+
   const uploadFile = async (field, event) => {
     const file = event.target.files?.[0]
-    if (!file) return
+    if (!file || saving || isChangingFiles) return
     if (!applicationId) {
       setError('Save your draft before uploading documents.')
       return
@@ -1449,13 +1459,13 @@ function InboundApplication() {
                 <p className="outbound-form__field-warning">Enter the highest number of credits a student can earn at your educational institution.</p>
               </div>
               <InputField label="Expected graduation date" name="expected_graduation_date" value={form.expected_graduation_date} onChange={updateField} type="date" required />
-              <FileField label="Academic transcript" name="transcript" value={form.transcript} onUpload={uploadFile} uploading={uploading} />
+              <DraftFileField label="Academic transcript" name="transcript" value={form.transcript} onUpload={uploadFile} onRemove={removeFile} disabled={saving || isChangingFiles} busy={uploading.transcript} />
               <SelectField label="English evidence type" name="english_evidence_type" value={form.english_evidence_type} onChange={updateField} required>
                 <option value="">Select evidence type</option>
                 {englishEvidenceTypes.map((type) => <option key={type} value={type}>{type}</option>)}
               </SelectField>
               <div className="inbound-form__field-note">
-                <FileField label="English proficiency evidence" name="english_evidence" value={form.english_evidence} onUpload={uploadFile} uploading={uploading} required />
+                <DraftFileField label="English proficiency evidence" name="english_evidence" value={form.english_evidence} onUpload={uploadFile} onRemove={removeFile} disabled={saving || isChangingFiles} busy={uploading.english_evidence} required />
                 <p>Upload IELTS or TOEFL evidence, or a letter from your dean, vice dean, or head of department confirming that your English is competent.</p>
               </div>
             </div>
@@ -1471,11 +1481,11 @@ function InboundApplication() {
                 </option>
               </SelectField>
               <p>Your KU semester is linked to the active nomination.</p>
-              <FileField label="Passport copy" name="passport_copy" value={form.passport_copy} onUpload={uploadFile} uploading={uploading} />
-              <FileField label="Personal photo" name="profile_photo" value={form.profile_photo} onUpload={uploadFile} uploading={uploading} accept=".jpg,.jpeg,.png" />
-              <FileField label="CV" name="cv" value={form.cv} onUpload={uploadFile} uploading={uploading} required />
+              <DraftFileField label="Passport copy" name="passport_copy" value={form.passport_copy} onUpload={uploadFile} onRemove={removeFile} disabled={saving || isChangingFiles} busy={uploading.passport_copy} />
+              <DraftFileField label="Personal photo" name="profile_photo" value={form.profile_photo} onUpload={uploadFile} onRemove={removeFile} disabled={saving || isChangingFiles} busy={uploading.profile_photo} accept=".jpg,.jpeg,.png" />
+              <DraftFileField label="CV" name="cv" value={form.cv} onUpload={uploadFile} onRemove={removeFile} disabled={saving || isChangingFiles} busy={uploading.cv} required />
               <div className="inbound-form__field-note">
-                <FileField label="Criminal-record certificate (optional)" name="criminal_record_certificate" value={form.criminal_record_certificate} onUpload={uploadFile} uploading={uploading} />
+                <DraftFileField label="Criminal-record certificate (optional)" name="criminal_record_certificate" value={form.criminal_record_certificate} onUpload={uploadFile} onRemove={removeFile} disabled={saving || isChangingFiles} busy={uploading.criminal_record_certificate} />
                 <p>You may submit without this file. A certificate stamped by your closest Kuwaiti embassy will eventually be required for unconditional approval.</p>
                 <label className="outbound-form__checkbox">
                   <input type="checkbox" checked={healthInsuranceAcknowledged} onChange={(event) => setHealthInsuranceAcknowledged(event.target.checked)} />
@@ -1513,17 +1523,17 @@ function InboundApplication() {
             className="btn btn--secondary"
             type="button"
             onClick={() => handleBack(pageIndex)}
-            disabled={saving}
+            disabled={saving || isChangingFiles}
           >
             {pageIndex === 0 ? 'Back to applications' : 'Back'}
           </button>
           <div className="outbound-form__actions-end">
             {pageIndex === steps.length - 1 ? (
-              <button className="btn btn--primary" type="submit" disabled={!canSubmit || saving || Object.values(uploading).some(Boolean)}>
+              <button className="btn btn--primary" type="submit" disabled={!canSubmit || saving || isChangingFiles}>
                 {saving ? 'Submitting…' : 'Submit application'}
               </button>
             ) : (
-              <button className="btn btn--primary" type="submit" disabled={saving || Object.values(uploading).some(Boolean)}>Next</button>
+              <button className="btn btn--primary" type="submit" disabled={saving || isChangingFiles}>Next</button>
             )}
           </div>
         </div>

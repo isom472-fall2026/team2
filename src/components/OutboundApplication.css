@@ -414,6 +414,10 @@
   font-size: 0.88rem;
 }
 
+.outbound-form__remove-file {
+  justify-self: start;
+}
+
 .outbound-form__file-path {
   color: var(--neon);
 }

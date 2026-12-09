@@ -6,9 +6,10 @@ import { getDatabaseErrorMessage } from '../databaseErrors'
 import { useAppStore } from '../stores/appStore'
 import { getAcademicFieldError, majors, otherMajor } from '../studentExchangeEligibility'
 import DateField from './DateField'
-import { removeUploadedFiles, uploadReplacementFiles } from '../applicationFiles'
+import { removeDraftFile, removeUploadedFiles, uploadReplacementFiles } from '../applicationFiles'
 import { loadFilePreviews } from '../filePreviews'
 import ReplacementFileField from './ReplacementFileField'
+import DraftFileField from './DraftFileField'
 import WizardProgress from './WizardProgress'
 import OutboundCourseChoices from './OutboundCourseChoices'
 import './OutboundApplication.css'
@@ -484,7 +485,15 @@ export function OutboundApplicationEditor({ application, countries, cycles, univ
   )
 }
 
-function ExchangeDocumentsPage({ form, onChange, cycles, universities, onUpload, uploading }) {
+const draftDocuments = [
+  { name: 'civil_id_copy', label: 'Civil ID copy', required: true },
+  { name: 'passport_copy', label: 'Passport copy', required: true },
+  { name: 'transcript', label: 'Academic transcript', required: true },
+  { name: 'profile_photo', label: 'Personal photo (optional)', accept: 'image/jpeg,image/png' },
+  { name: 'cv', label: 'CV', required: true },
+]
+
+function ExchangeDocumentsPage({ form, onChange, cycles, universities, onUpload, onRemove, uploading, disabled }) {
   return (
     <div className="outbound-form__grid">
       <SelectField label="KU semester" name="semester_applied_for" value={form.semester_applied_for || ''} onChange={onChange} required>
@@ -500,69 +509,10 @@ function ExchangeDocumentsPage({ form, onChange, cycles, universities, onUpload,
       <p className="outbound-form__university-note outbound-form__field-warning">
         Your selected partner university is a preference only and is not guaranteed. You will be notified of available choices that are confirmed to be available.
       </p>
-      <div className="outbound-form__upload">
-        <label className="outbound-form__field">
-          <span>Civil ID copy <span className="outbound-form__required" aria-hidden="true">*</span></span>
-          <input
-            type="file"
-            accept="application/pdf,image/jpeg,image/png"
-            onChange={(event) => onUpload('civil_id_copy', event)}
-            disabled={uploading.civil_id_copy}
-            required={!form.civil_id_copy}
-          />
-        </label>
-        {uploading.civil_id_copy && <p role="status">Uploading Civil ID copy…</p>}
-        {form.civil_id_copy && <p className="outbound-form__upload-success" role="status">{uploadedFileName(form.civil_id_copy)} uploaded successfully.</p>}
-      </div>
-      <div className="outbound-form__upload">
-        <label className="outbound-form__field">
-          <span>Passport copy <span className="outbound-form__required" aria-hidden="true">*</span></span>
-          <input
-            type="file"
-            accept="application/pdf,image/jpeg,image/png"
-            onChange={(event) => onUpload('passport_copy', event)}
-            disabled={uploading.passport_copy}
-            required={!form.passport_copy}
-          />
-        </label>
-        {uploading.passport_copy && <p role="status">Uploading passport copy…</p>}
-        {form.passport_copy && <p className="outbound-form__upload-success" role="status">{uploadedFileName(form.passport_copy)} uploaded successfully.</p>}
-      </div>
-      <div className="outbound-form__upload">
-        <label className="outbound-form__field">
-          <span>Academic transcript <span className="outbound-form__required" aria-hidden="true">*</span></span>
-          <input
-            type="file"
-            accept="application/pdf,image/jpeg,image/png"
-            onChange={(event) => onUpload('transcript', event)}
-            disabled={uploading.transcript}
-            required={!form.transcript}
-          />
-        </label>
-        {uploading.transcript && <p role="status">Uploading transcript…</p>}
-        {form.transcript && <p className="outbound-form__upload-success" role="status">{uploadedFileName(form.transcript)} uploaded successfully.</p>}
-      </div>
-      <div className="outbound-form__upload">
-        <label className="outbound-form__field">
-          <span>Personal photo (optional)</span>
-          <input
-            type="file"
-            accept="image/jpeg,image/png"
-            onChange={(event) => onUpload('profile_photo', event)}
-            disabled={uploading.profile_photo}
-          />
-        </label>
-        {uploading.profile_photo && <p role="status">Uploading personal photo…</p>}
-        {form.profile_photo && <p className="outbound-form__upload-success" role="status">{uploadedFileName(form.profile_photo)} uploaded successfully.</p>}
-      </div>
-      <div className="outbound-form__upload">
-        <label className="outbound-form__field">
-          <span>CV <span className="outbound-form__required" aria-hidden="true">*</span></span>
-          <input type="file" accept="application/pdf,image/jpeg,image/png" onChange={(event) => onUpload('cv', event)} disabled={uploading.cv} required={!form.cv} />
-        </label>
-        {uploading.cv && <p role="status">Uploading CV…</p>}
-        {form.cv && <p className="outbound-form__upload-success" role="status">{uploadedFileName(form.cv)} uploaded successfully.</p>}
-      </div>
+      {draftDocuments.map(({ name, label, required, accept }) => (
+        <DraftFileField key={name} name={name} label={label} value={form[name]} required={required} accept={accept}
+          onUpload={onUpload} onRemove={onRemove} busy={uploading[name]} disabled={disabled} />
+      ))}
     </div>
   )
 }
@@ -968,6 +918,7 @@ function OutboundApplication() {
   const lastAutosaveAttemptedFormRef = useRef('')
 
   const openCycles = useMemo(() => cycles.filter(isCycleOpen), [cycles])
+  const isChangingFiles = Object.values(uploading).some(Boolean)
   const canSubmit = acceptedTerms.every(Boolean)
   const wizardSegments = location.pathname.split('/portal/outbound-application/')[1]?.split('/').filter(Boolean) || []
   const routeStep = steps.findIndex(({ path }) => path === wizardSegments[wizardSegments.length - 1])
@@ -1313,15 +1264,21 @@ function OutboundApplication() {
     const payload = { ...applicationValues(tos), application_status: status }
     let savedApplicationId = applicationId
     if (applicationId !== null) {
-      const { data, error: updateError } = await supabase
-        .from('outboundapplication')
-        .update(payload)
+      // File actions save their own columns. Autosave can hold an older snapshot.
+      for (const { name } of draftDocuments) delete payload[name]
+      const update = supabase.from('outboundapplication').update(payload)
         .eq('application_id', applicationId)
         .eq('student_id', student.student_id)
-        .select('application_id')
-        .maybeSingle()
+        .eq('application_status', 'Draft')
+      if (tos) {
+        // A required document may have been removed or replaced in another tab.
+        for (const { name, required } of draftDocuments) {
+          if (required) update.eq(name, form[name])
+        }
+      }
+      const { data, error: updateError } = await update.select('application_id').maybeSingle()
       if (updateError || !data) {
-        setError(updateError ? getApplicationSaveErrorMessage(updateError) : 'The application was not saved. Check your access and try again.')
+        setError(updateError ? getApplicationSaveErrorMessage(updateError) : 'The draft or its attachments changed. Reopen the draft and try again.')
         setSaving(false)
         if (status === 'Draft') setDraftSaveStatus('error')
         return false
@@ -1389,7 +1346,7 @@ function OutboundApplication() {
   }, [applicationId, applicationValues, form, loadApplications, student])
 
   useEffect(() => {
-    if (!student || routeStep < 0 || loading || saving || Object.values(uploading).some(Boolean)) return undefined
+    if (!student || routeStep < 0 || loading || saving || isChangingFiles) return undefined
 
     const formSignature = JSON.stringify(form)
     if (
@@ -1407,7 +1364,7 @@ function OutboundApplication() {
     }, 700)
 
     return () => window.clearTimeout(autosaveTimer)
-  }, [applicationId, form, loading, navigate, routeStep, saveApplication, saving, student, uploading])
+  }, [applicationId, form, isChangingFiles, loading, navigate, routeStep, saveApplication, saving, student])
 
   const startNewApplication = () => {
     if (!form.semester_applied_for) {
@@ -1483,6 +1440,7 @@ function OutboundApplication() {
 
   const handleNext = async (event) => {
     event.preventDefault()
+    if (saving || isChangingFiles) return
     const validationError = validateStep(activeStep)
     if (validationError) {
       setError(validationError)
@@ -1500,7 +1458,7 @@ function OutboundApplication() {
 
   const handleSubmit = async (event) => {
     event.preventDefault()
-    if (!canSubmit) return
+    if (!canSubmit || saving || isChangingFiles) return
     const validationError = validateStep(0) || validateStep(1) || validateStep(2)
     if (validationError) {
       setError(validationError)
@@ -1512,9 +1470,26 @@ function OutboundApplication() {
     navigate(`/portal/outbound-application/${savedApplicationId}/submitted`)
   }
 
+  const removeFile = async (field, path) => {
+    if (!applicationId || !path || saving || isChangingFiles) return
+    setUploading((current) => ({ ...current, [field]: true }))
+    setError('')
+    try {
+      const cleanupError = await removeDraftFile({
+        table: 'outboundapplication', bucket: storageBucket, applicationId, studentId: student.student_id, field, path,
+      })
+      setForm((current) => ({ ...current, [field]: '' }))
+      if (cleanupError) setError(`The file was detached from your draft, but storage cleanup failed: ${getDatabaseErrorMessage(cleanupError)}`)
+    } catch (removeError) {
+      setError(`Could not remove the file: ${getDatabaseErrorMessage(removeError)}`)
+    } finally {
+      setUploading((current) => ({ ...current, [field]: false }))
+    }
+  }
+
   const uploadFile = async (field, event) => {
     const file = event.target.files?.[0]
-    if (!file) return
+    if (!file || saving || isChangingFiles) return
     if (!applicationId) {
       setError('Save this draft before uploading documents.')
       return
@@ -1550,6 +1525,7 @@ function OutboundApplication() {
       .update({ [field]: data.path })
       .eq('application_id', applicationId)
       .eq('student_id', student.student_id)
+      .eq('application_status', 'Draft')
       .select('application_id')
       .maybeSingle()
     if (pathError || !updatedRow) {
@@ -1706,6 +1682,8 @@ function OutboundApplication() {
                 .map((cycle) => ({ ...cycle, id: String(cycle.id) }))}
               universities={universities}
               onUpload={uploadFile}
+              onRemove={removeFile}
+              disabled={saving || isChangingFiles}
               uploading={uploading}
             />
           )}
@@ -1735,20 +1713,20 @@ function OutboundApplication() {
                 navigate(`/portal/outbound-application/${routeId}/${steps[pageIndex - 1].path}`)
               }
             }}
-            disabled={saving}
+            disabled={saving || isChangingFiles}
           >
             {pageIndex === 0 ? 'Back to applications' : 'Back'}
           </button>
           <div className="outbound-form__actions-end">
-            <button className="btn btn--secondary" type="button" onClick={handleSaveDraft} disabled={saving || Object.values(uploading).some(Boolean)}>
+            <button className="btn btn--secondary" type="button" onClick={handleSaveDraft} disabled={saving || isChangingFiles}>
               {saving ? 'Saving…' : 'Save draft'}
             </button>
             {pageIndex === steps.length - 1 ? (
-              <button className="btn btn--primary" type="submit" disabled={!canSubmit || saving || Object.values(uploading).some(Boolean)}>
+              <button className="btn btn--primary" type="submit" disabled={!canSubmit || saving || isChangingFiles}>
                 {saving ? 'Submitting…' : 'Submit application'}
               </button>
             ) : (
-              <button className="btn btn--primary" type="submit" disabled={saving || Object.values(uploading).some(Boolean)}>
+              <button className="btn btn--primary" type="submit" disabled={saving || isChangingFiles}>
                 Next
               </button>
             )}

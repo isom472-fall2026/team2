@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import DateField from './DateField'
 import ConfirmDialog from './ConfirmDialog'
+import PartnerCycleGuide from './PartnerCycleGuide'
 import { ApplicationTableSkeleton, CardListSkeleton, EmptyList, TableSkeleton } from './ListFeedback'
 import PortalGlobeBackground from './PortalGlobeBackground'
 import { supabase } from '../supabase'
@@ -151,8 +152,7 @@ function SidebarNav({ groups, activeView, onOpenView }) {
   )
 }
 
-// A KU coordinator has enough views to need grouping by what they act on. A partner coordinator
-// has four, which read faster as one short list.
+// A KU coordinator has enough views to need grouping by what they act on.
 const kuCoordinatorNav = (canViewCycleReport) => [
   {
     title: 'Kuwait University',
@@ -198,6 +198,7 @@ const kuCoordinatorNav = (canViewCycleReport) => [
 const partnerCoordinatorNav = [
   {
     items: [
+      { view: 'home', label: 'Home' },
       { view: 'manage', label: 'Manage KU semester' },
       { view: 'nominations', label: 'Student nominations' },
       { view: 'progress', label: 'Nominee progress' },
@@ -420,7 +421,7 @@ function CoordinatorPortal({ onDeleted, onSignOut, onRetryMaintenanceStatus }) {
   const [isDeletingCycle, setIsDeletingCycle] = useState(false)
   const returnView = useLocation().state?.view
   const [activeView, setActiveView] = useState(
-    isKuCoordinator && ['incoming-applications', 'outgoing-applications', 'subjects'].includes(returnView) ? returnView : isKuCoordinator ? 'manage' : 'nominations',
+    isKuCoordinator && ['incoming-applications', 'outgoing-applications', 'subjects'].includes(returnView) ? returnView : isKuCoordinator ? 'manage' : 'home',
   )
   const [selectedNominationCycle, setSelectedNominationCycle] = useState(null)
   const [isStartingCycle, setIsStartingCycle] = useState(false)
@@ -977,6 +978,21 @@ function CoordinatorPortal({ onDeleted, onSignOut, onRetryMaintenanceStatus }) {
         )}
       </aside>
       <section className="portal-card portal-card--wide portal-card--workspace">
+        {!isKuCoordinator && activeView === 'home' && (
+          <PartnerCycleGuide
+            cycles={cycles}
+            loadState={cycleLoadState}
+            onRetry={() => {
+              setCycleLoadState('loading')
+              loadCycles()
+            }}
+            onNominate={(cycleId) => {
+              if (cycleId != null) setForm((current) => ({ ...current, semester: String(cycleId) }))
+              clearStatus()
+              setActiveView('nominations')
+            }}
+          />
+        )}
         {activeView === 'account' && <Suspense fallback={null}><CoordinatorAccountSettings profile={profile} /></Suspense>}
         {isKuCoordinator && activeView === 'add-university' && <Suspense fallback={null}><AddPartnerUniversity /></Suspense>}
         {isKuCoordinator && activeView === 'manage-universities' && (

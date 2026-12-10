@@ -49,8 +49,7 @@ See the [Phase 6 backlog](../backlog.md#phase-6--saved-10-december) for the full
 
 ## The tag cut for this phase
 
-`phase-6` is pending as of this snapshot. The Phase Lead will cut it from `main` after the final Phase 6 pull request merges. [Tagging instructions](../how-we-work.md#how-to-create-the-tag)
-
+`phase-6` is the tag that was cut on Dec 10 after PR #218 was merged.
 ## Anything not finished, and where it went
 
 All six stories carried over from Phase 5 and all six stories added in Phase 6 were closed as completed. The team replaced the original outbound eligibility verification scope of #28 with course equivalency PDF export and delivered that revised story. [Scope change log](../scope-changes.md)

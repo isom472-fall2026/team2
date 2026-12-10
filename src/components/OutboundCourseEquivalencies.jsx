@@ -158,9 +158,10 @@ export default function OutboundCourseEquivalencies({ application, cycle, univer
       {loadError && <p className="auth-form__error" role="alert">{loadError}</p>}
       {!loading && !loadError && <>
         {canExport && (
-          <button className="btn btn--secondary" type="button" onClick={exportForm}
+          <button className="btn btn--secondary course-choices__download" type="button" onClick={exportForm}
             disabled={pairings.length === 0 || busy || downloading}
             aria-describedby={pairings.length === 0 ? emptyPairingsId : undefined} aria-busy={downloading}>
+            {downloading && <span className="course-choices__download-spinner" aria-hidden="true" />}
             {downloading ? 'Preparing the PDF…' : 'Download equivalency form (PDF)'}
           </button>
         )}

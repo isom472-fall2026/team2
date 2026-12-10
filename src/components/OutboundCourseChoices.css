@@ -33,4 +33,27 @@
 .course-choices__message { color: var(--neon); font-size: .9rem; }
 .course-choices :is(input, select, button):focus-visible { outline: 2px solid var(--neon); outline-offset: 3px; }
 .course-choices button:disabled { opacity: .55; cursor: not-allowed; }
+.course-choices .course-choices__download[aria-busy='true'] {
+  opacity: 1;
+  cursor: progress;
+  gap: 0.55em;
+}
+
+.course-choices__download-spinner {
+  width: 1em;
+  height: 1em;
+  flex: none;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: course-choices-download-spin 0.8s linear infinite;
+}
+
+@keyframes course-choices-download-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .course-choices__download-spinner { animation: none; }
+}
 @media (max-width: 600px) { .course-choices__list > li { flex-wrap: wrap; } .course-choices__list .course-choices__actions { width: 100%; } .course-choices__custom { grid-template-columns: minmax(0, 1fr); } }

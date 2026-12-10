@@ -116,6 +116,7 @@ the story ID, the title, who built it, and what happened to it.
 
 ## Phase 5 — saved 23 November
 
+
 | Story | Title | Who | State at the tag |
 |---|---|---|---|
 | #99 | Submitted Outgoing students lists the courses they plan to take abroad | Fatma Alshimmari | Done |
@@ -130,15 +131,28 @@ the story ID, the title, who built it, and what happened to it.
 | #177 | KU coordinator issues Acceptance letter to incoming student | Almaha Alajmi | Done |
 | #180 | Incoming student can view their actual schedule in the semester | Yousef Almohammed | Done |
 | #181 | Incoming student can understand grades at KU and view their grades | Yousef Almohammed | Done |
-| #28 | Real-Time Outbound Eligibility Verification | Fatma Alshimmari | phase-6 |
+| #28 | Outgoing students and KU coordinators can export the course equivalency form as a PDF  | Fatma Alshimmari | phase-6 |
 | #72 | Returning student leaves feedback on a host university | Yousef Almohammed | phase-6 |
 | #76 | Returning incoming student leaves feedback about their exchange at KU | Hadi Haidar | phase-6 |
 | #103 | Student reads requirements and a walkthrough before applying | Rawan Abdrabou | phase-6 |
 | #105 | Approved student follows a checklist of next steps | Almaha Alajmi | phase-6 |
 | #117 | Cycle rules and processes for partner coordinators | Aysha Jan | phase-6 |
 
-## Phase 6 — saved 9 December
+## Phase 6 — saved 10 December
 
-| Story | Title | Who | State at the tag |
+Status reflects merges into `main` as of 10 December 2026, before the `phase-6` tag.
+
+| Story | Title | Who | State at the snapshot |
 |---|---|---|---|
-|  |  |  |  |
+| #28 | Outgoing students and KU coordinators can export the course equivalency form as a PDF | Fatma Alshimmari | Done |
+| #72 | Returning student leaves feedback on a host university | Yousef Almohammed | Done |
+| #76 | Returning incoming student leaves feedback about their exchange at KU | Hadi Haidar | Done |
+| #103 | Outgoing student reads requirements and a walkthrough before applying | Rawan Abdrabou | Done |
+| #105 | Approved student follows a checklist of next steps | Almaha Alajmi | Done |
+| #117 | Cycle rules and processes for partner coordinators | Aysha Jan | Done |
+| #193 | Exchange students can mark inbox updates as read | Yousef Almohammed | Done |
+| #194 | Incoming student can view syllabus availability in the subject list | Fatma Alshimmari | Done |
+| #195 | Exchange students can view the submission deadline for saved drafts | Almaha Alajmi | Done |
+| #196 | KU students can view university locations in the partner directory | Rawan Abdrabou | Done |
+| #197 | Exchange students can remove uploaded files from draft applications | Aysha Jan | Done |
+| #198 | Outgoing students can propose host university course equivalencies | Hadi Haidar | Done |

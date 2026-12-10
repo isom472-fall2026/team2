@@ -12,10 +12,11 @@ This line gets updated at the start of every phase, because it is the first thin
 
 - Proposal page: https://isom472-fall2026.github.io/team2/docs/proposal.html
 - [Pitch summary (one-page PDF)](docs/pitch/project-summary-english.pdf)
-- [Pitch numbers sheet (PDF)](docs/pitch/numbers-sheet.pdf)
+- Pitch numbers sheet [Markdown](docs/pitch/numbers.md) · [PDF](docs/pitch/numbers-sheet.pdf)
+- [The pitch ask](docs/pitch/ask.md)
 - [ملخص العرض بالعربية (صفحة واحدة، PDF)](docs/pitch/project-summary-arabic.pdf)
 - [Pitch-day roles](docs/pitch/roles.md)
-- 90-second demo video: https://youtu.be/GIdFAXP0ato
+- [90-second demo video](docs/pitch/demo.md)
 - Running system: https://isom472-fall2026.github.io/team2/
 - Board: https://github.com/orgs/isom472-fall2026/projects/
 

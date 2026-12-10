@@ -12,6 +12,8 @@ import ReplacementFileField from './ReplacementFileField'
 import DraftFileField from './DraftFileField'
 import WizardProgress from './WizardProgress'
 import OutboundCourseChoices from './OutboundCourseChoices'
+import TravelChecklist from './TravelChecklist'
+import { approvedStatuses } from '../hostUniversityFeedback'
 import './OutboundApplication.css'
 import { formatDate, formatDateTime, formatMonth, isApplicationCycleOpen as isCycleOpen } from '../dates'
 
@@ -635,7 +637,7 @@ function ApplicationReceipt({ application, studentId, countries, cycles, univers
       </header>
       <h1 id="outbound-receipt-heading">
         {missedDeadline ? 'Your application was not submitted'
-          : application.application_status === 'Accepted' ? 'Your application was accepted'
+          : approvedStatuses.includes(application.application_status) ? 'Your application was accepted'
             : application.application_status === 'Rejected' ? 'Your application was not accepted'
               : 'Your application was submitted successfully'}
       </h1>
@@ -652,6 +654,9 @@ function ApplicationReceipt({ application, studentId, countries, cycles, univers
           </dd>
         </div>
       </dl>
+      {approvedStatuses.includes(application.application_status) && (
+        <TravelChecklist key={`checklist-${application.application_id}`} direction="outbound" applicationId={application.application_id} />
+      )}
       <OutboundCourseChoices key={application.application_id} application={application} />
       <h2>Application summary</h2>
       <dl className="outbound-receipt__details">

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { getDatabaseErrorMessage } from '../databaseErrors'
 import { getCycles, getPartnerUniversities } from '../referenceData'
@@ -8,8 +8,21 @@ import './OutboundCourseChoices.css'
 const emptyForm = { id: null, host_course_code: '', host_course_title: '', host_credits: '', subject_code: '' }
 const pairingFields = 'id, host_course_code, host_course_title, host_credits, subject_code, ku_course:subjects(course_display_code, course_name)'
 const originalApplicationId = (application) => application.original_application_id ?? application.application_id
+const pairingPageSize = 500
 
-export default function OutboundCourseEquivalencies({ applicationId, readOnly = false }) {
+async function readPairings(applicationId) {
+  const pairings = []
+  for (let offset = 0; ; offset += pairingPageSize) {
+    const { data, error } = await supabase.from('outbound_course_equivalencies').select(pairingFields)
+      .eq('application_id', applicationId).order('id').range(offset, offset + pairingPageSize - 1)
+    if (error) throw error
+    pairings.push(...data)
+    if (data.length < pairingPageSize) return pairings
+  }
+}
+
+export default function OutboundCourseEquivalencies({ application, cycle, university, readOnly = false }) {
+  const applicationId = originalApplicationId(application)
   const [pairings, setPairings] = useState([])
   const [subjects, setSubjects] = useState([])
   const [form, setForm] = useState(null)
@@ -17,18 +30,22 @@ export default function OutboundCourseEquivalencies({ applicationId, readOnly = 
   const [loadError, setLoadError] = useState('')
   const [busy, setBusy] = useState(false)
   const [feedback, setFeedback] = useState({ error: '', message: '' })
+  const [downloading, setDownloading] = useState(false)
+  const [downloadError, setDownloadError] = useState('')
+  const emptyPairingsId = useId()
+  const canExport = application.tos && application.submitted_at && application.application_status !== 'Draft'
 
   useEffect(() => {
     let current = true
     async function load() {
       try {
         const [pairs, catalog] = await Promise.all([
-          supabase.from('outbound_course_equivalencies').select(pairingFields).eq('application_id', applicationId).order('id'),
+          readPairings(applicationId),
           readOnly ? { data: [] } : supabase.from('subjects').select('course_code, course_display_code, course_name').order('course_display_code'),
         ])
         if (!current) return
-        if (pairs.error || catalog.error) throw pairs.error || catalog.error
-        setPairings(pairs.data || [])
+        if (catalog.error) throw catalog.error
+        setPairings(pairs)
         setSubjects(catalog.data || [])
       } catch (error) {
         if (current) setLoadError(getDatabaseErrorMessage(error))
@@ -39,6 +56,34 @@ export default function OutboundCourseEquivalencies({ applicationId, readOnly = 
     load()
     return () => { current = false }
   }, [applicationId, readOnly])
+
+  const exportForm = async () => {
+    if (!canExport || !pairings.length || busy || downloading) return
+    setDownloading(true)
+    setDownloadError('')
+    try {
+      // The saved rows can change in another tab while a student or coordinator has this open.
+      const saved = await readPairings(applicationId)
+      if (!saved.length) {
+        setPairings([])
+        return
+      }
+      let hostName = university?.name
+      if (!hostName && application.university_id != null) {
+        const { data, error } = await supabase.rpc('get_course_equivalency_host', {
+          requested_application_id: application.application_id,
+        })
+        if (error) throw error
+        hostName = data
+      }
+      const { downloadCourseEquivalencyPdf } = await import('../courseEquivalencyPdf')
+      await downloadCourseEquivalencyPdf({ application, cycle, hostName, pairings: saved })
+    } catch (error) {
+      setDownloadError(`Could not download the equivalency form. ${getDatabaseErrorMessage(error)}`)
+    } finally {
+      setDownloading(false)
+    }
+  }
 
   const setField = (event) => {
     const { name, value } = event.target
@@ -112,7 +157,16 @@ export default function OutboundCourseEquivalencies({ applicationId, readOnly = 
       {loading && <p role="status">Loading pairings…</p>}
       {loadError && <p className="auth-form__error" role="alert">{loadError}</p>}
       {!loading && !loadError && <>
-        {pairings.length === 0 ? <p className="course-choices__empty">No pairings have been saved for this application.</p> : (
+        {canExport && (
+          <button className="btn btn--secondary course-choices__download" type="button" onClick={exportForm}
+            disabled={pairings.length === 0 || busy || downloading}
+            aria-describedby={pairings.length === 0 ? emptyPairingsId : undefined} aria-busy={downloading}>
+            {downloading && <span className="course-choices__download-spinner" aria-hidden="true" />}
+            {downloading ? 'Preparing the PDF…' : 'Download equivalency form (PDF)'}
+          </button>
+        )}
+        {downloadError && <p className="auth-form__error" role="alert">{downloadError}</p>}
+        {pairings.length === 0 ? <p id={emptyPairingsId} className="course-choices__empty">No pairings have been saved for this application.</p> : (
           <ul className="course-choices__list">
             {pairings.map((pairing) => (
               <li key={pairing.id}>
@@ -173,7 +227,7 @@ export function StudentCourseEquivalencies({ studentId }) {
       try {
         const [applications, cycles, universities] = await Promise.all([
           supabase.from('outboundapplication')
-            .select('application_id, original_application_id, university_id, semester_applied_for')
+            .select('application_id, original_application_id, university_id, semester_applied_for, first_name, middle_name, last_name, student_id, phone_number, gpa, major, credits_passed, tos, submitted_at, application_status')
             .eq('student_id', studentId).eq('tos', true).not('submitted_at', 'is', null)
             .not('application_status', 'in', '("Draft","Modified")').order('submitted_at', { ascending: false }).order('application_id', { ascending: false }),
           getCycles(),
@@ -222,7 +276,9 @@ export function StudentCourseEquivalencies({ studentId }) {
             </label>
           </div>
         )}
-        <OutboundCourseEquivalencies key={originalApplicationId(selected)} applicationId={originalApplicationId(selected)} />
+        <OutboundCourseEquivalencies key={selected.application_id} application={selected}
+          cycle={state.cycles.find(({ id }) => id === selected.semester_applied_for)}
+          university={state.universities.find(({ university_id }) => university_id === selected.university_id)} />
       </>}
     </section>
   )

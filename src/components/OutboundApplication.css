@@ -710,6 +710,13 @@
   color: var(--text-strong);
 }
 
+.travel-checklist__items {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  list-style: none;
+}
+
 .outbound-receipt__metadata,
 .outbound-receipt__details {
   margin: 20px 0;
@@ -971,7 +978,8 @@
     background: #fff !important;
   }
 
-  .exchange-nav-shell {
+  .exchange-nav-shell,
+  .travel-checklist {
     display: none !important;
   }
 

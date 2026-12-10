@@ -1700,8 +1700,10 @@ export function ManageApplication({ type }) {
                 {type === 'outbound' && (
                   <div id="review-equivalencies-panel" role="tabpanel" aria-labelledby="review-tab-equivalencies" hidden={activeTab !== 'equivalencies'}>
                     {activeTab === 'equivalencies' && <OutboundCourseEquivalencies
-                      key={application.original_application_id ?? application.application_id}
-                      applicationId={application.original_application_id ?? application.application_id}
+                      key={application.application_id}
+                      application={application}
+                      cycle={lookups.cycles.find(({ id }) => id === application.semester_applied_for)}
+                      university={lookups.universities.find(({ university_id }) => university_id === application.university_id)}
                       readOnly
                     />}
                   </div>

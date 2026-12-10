@@ -12,6 +12,7 @@ import ReplacementFileField from './ReplacementFileField'
 import DraftFileField from './DraftFileField'
 import CriminalRecordUpload from './CriminalRecordUpload'
 import { StudentAcceptanceLetters } from './AcceptanceLetters'
+import TravelChecklist from './TravelChecklist'
 import { englishEvidenceTypes, englishEvidenceError, incomingDocumentError, inboundApprovalLabel, hasConditionalApproval } from '../inboundApproval'
 import { preferredNominationId } from '../incomingNominations'
 import WizardProgress from './WizardProgress'
@@ -379,6 +380,9 @@ function InboundApplicationReceipt({ application, studentId, countries, cycles, 
       </dl>
       {['Accepted', 'Approved'].includes(application.application_status) && <StudentAcceptanceLetters application={application} />}
       {hasConditionalApproval(application) && <CriminalRecordUpload application={application} onSaved={onCertificateSaved} />}
+      {application.application_status === 'Approved' && (
+        <TravelChecklist key={application.application_id} direction="inbound" applicationId={application.application_id} />
+      )}
       <h2>Application details</h2>
       <dl className="outbound-receipt__details">
         {details.map(([label, value]) => (

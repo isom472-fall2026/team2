@@ -108,7 +108,7 @@ function drawHeader(context, application, cycle, hostName) {
 function prepareRow(context, pairing, index) {
   if (!pairing.ku_course) throw new Error('A saved KU equivalent could not be read from the course catalog.')
   const values = [
-    COURSE_CREDITS, pairing.ku_course.course_name, pairing.ku_course.course_display_code,
+    COURSE_CREDITS, pairing.ku_course.course_name, pairing.subject_code,
     pairing.host_credits, pairing.host_course_title, pairing.host_course_code, index + 1,
   ]
   for (let size = 8.5; size >= 7; size -= 0.5) {

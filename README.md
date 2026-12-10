@@ -13,6 +13,7 @@ This line gets updated at the start of every phase, because it is the first thin
 - Proposal page: https://isom472-fall2026.github.io/team2/docs/proposal.html
 - [Pitch summary (one-page PDF)](docs/pitch/project-summary-english.pdf)
 - [Pitch-day roles](docs/pitch/roles.md)
+- 90-second demo video: https://youtu.be/GIdFAXP0ato
 - Running system: https://isom472-fall2026.github.io/team2/
 - Board: https://github.com/orgs/isom472-fall2026/projects/
 
